@@ -61,7 +61,7 @@ class EnrollmentTests(unittest.TestCase):
             "website": "https://example.com",
             "domains": ["example.com"],
         })
-        checked_at = datetime(2026, 11, 1, 12, 0, 0, tzinfo=timezone.utc)
+        checked_at = datetime(2026, 11, 28, 12, 0, 0, tzinfo=timezone.utc)
         bundle = build_organization_controlled_bundle(
             draft,
             "NTH-000123",
@@ -79,7 +79,7 @@ class EnrollmentTests(unittest.TestCase):
         self.assertEqual(event["evidence"], ["EVD-000123"])
         self.assertEqual(event["claim_id"], identity["claims"][0]["claim_id"])
         self.assertEqual(event["result"]["status"], "SOURCE-VERIFIED")
-        self.assertEqual(identity["claims"][0]["valid_until"], "2026-12-01T12:00:00Z")
+        self.assertEqual(identity["claims"][0]["valid_until"], "2026-12-28T12:00:00Z")
 
         registry = json.loads(
             (Path(__file__).resolve().parents[1] / "procedures/registry.json")
@@ -110,6 +110,7 @@ class EnrollmentTests(unittest.TestCase):
         registry = json.loads((root / "procedures/registry.json").read_text(encoding="utf-8"))
         bundle = json.loads((root / "site/data/demo-bundle.json").read_text(encoding="utf-8"))
         validate_procedure_registry(registry)
+        validate_procedure_registry(bundle["procedure_registry"])
         self.assertIn(
             ("NOTHING-DOMAIN-CONTROL-CHECK", "0.1"),
             {(item["id"], item["version"]) for item in registry["procedures"]},
