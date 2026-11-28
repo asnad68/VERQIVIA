@@ -57,6 +57,7 @@ from src.nothing_verify import (
     EVIDENCE_ID_RE,
     NOTHING_ID_RE,
     ValidationError,
+    evaluate_claim_validity,
 )
 from src.nothing_pilot import (
     PILOT_DRAFT_MAX_BODY_BYTES,
@@ -257,6 +258,7 @@ def _identity_view(
                 "statement": claim["statement"],
                 "recorded_status": claim["status"],
                 "current_verification": current_verification,
+                "validity": evaluate_claim_validity(claim),
             }
         )
 
@@ -1580,7 +1582,15 @@ class NothingApiHandler(BaseHTTPRequestHandler):
                 generated_at=bundle.last_modified,
             ),
         }
-        self._serve_json(payload, bundle.last_modified)
+        has_time_bounded_claims = any(
+            claim.get("valid_from") is not None or claim.get("valid_until") is not None
+            for claim in identity["claims"]
+        )
+        self._serve_json(
+            payload,
+            bundle.last_modified,
+            allow_cache=not has_time_bounded_claims,
+        )
 
     def _get_identity_profile(self, nothing_id: str, instance: str) -> None:
         if not NOTHING_ID_RE.fullmatch(nothing_id):
@@ -1679,7 +1689,15 @@ class NothingApiHandler(BaseHTTPRequestHandler):
                 generated_at=bundle.last_modified,
             ),
         }
-        self._serve_json(payload, bundle.last_modified)
+        has_time_bounded_claims = any(
+            claim.get("valid_from") is not None or claim.get("valid_until") is not None
+            for claim in identity["claims"]
+        )
+        self._serve_json(
+            payload,
+            bundle.last_modified,
+            allow_cache=not has_time_bounded_claims,
+        )
 
     def _get_identity_verification_events(
         self,
@@ -1872,7 +1890,13 @@ class NothingApiHandler(BaseHTTPRequestHandler):
         }
         self._serve_json(payload, stored.recorded_at)
 
-    def _serve_json(self, payload: dict[str, Any], last_modified_iso: str) -> None:
+    def _serve_json(
+        self,
+        payload: dict[str, Any],
+        last_modified_iso: str,
+        *,
+        allow_cache: bool = True,
+    ) -> None:
         body = _json_bytes(payload)
         etag = _etag(body)
         last_modified = _iso_to_http_date(last_modified_iso)
@@ -1882,6 +1906,7 @@ class NothingApiHandler(BaseHTTPRequestHandler):
                 None,
                 etag=etag,
                 last_modified=last_modified,
+                allow_cache=allow_cache,
             )
             return
 
@@ -1890,6 +1915,7 @@ class NothingApiHandler(BaseHTTPRequestHandler):
             payload,
             etag=etag,
             last_modified=last_modified,
+            allow_cache=allow_cache,
         )
 
 
