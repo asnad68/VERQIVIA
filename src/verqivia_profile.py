@@ -7,10 +7,12 @@ universal trust.
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any, Mapping
 
 from src.nothing_protocol import resolve_claim_relationships
 from src.nothing_verify import (
+    evaluate_claim_validity,
     validate_evidence,
     validate_identity,
     validate_verification_event,
@@ -46,6 +48,7 @@ def build_portable_profile(
     discovery_url: str | None = None,
     interop: Mapping[str, str] | None = None,
     cryptographic_proofs: list[Mapping[str, Any]] | None = None,
+    as_of: datetime | None = None,
 ) -> dict[str, Any]:
     """Build a deterministic exchange profile from a validated v0.1 bundle."""
     validate_identity(identity)
@@ -84,7 +87,11 @@ def build_portable_profile(
             "claim_id": claim["claim_id"],
             "statement": claim["statement"],
             "status": current_status or claim["status"],
+            "validity": evaluate_claim_validity(claim, as_of=as_of),
         }
+        for field in ("valid_from", "valid_until"):
+            if claim.get(field):
+                item[field] = claim[field]
         if report.get("current_event_id"):
             current_event_id = report["current_event_id"]
             item["current_event_id"] = current_event_id
@@ -93,10 +100,6 @@ def build_portable_profile(
                 result = current_event.get("result", {})
                 if result.get("scope"):
                     item["scope"] = result["scope"]
-                if result.get("valid_from"):
-                    item["valid_from"] = result["valid_from"]
-                if result.get("valid_until"):
-                    item["valid_until"] = result["valid_until"]
         if report.get("evidence_ids"):
             item["evidence_ids"] = report["evidence_ids"]
         profile_claims.append(item)
@@ -109,6 +112,18 @@ def build_portable_profile(
     if website is not None:
         subject["website"] = website
 
+    normalized_domains: list[dict[str, Any]] = []
+    for domain in domains or []:
+        item = dict(domain)
+        item["validity"] = evaluate_claim_validity(item, as_of=as_of)
+        normalized_domains.append(item)
+
+    normalized_relationships: list[dict[str, Any]] = []
+    for relationship in relationships or []:
+        item = dict(relationship)
+        item["validity"] = evaluate_claim_validity(item, as_of=as_of)
+        normalized_relationships.append(item)
+
     profile: dict[str, Any] = {
         "profile_type": PROFILE_TYPE,
         "profile_version": PROFILE_VERSION,
@@ -120,9 +135,9 @@ def build_portable_profile(
             else "ACTIVE"
         ),
         "identifiers": identifiers or [],
-        "domains": domains or [],
+        "domains": normalized_domains,
         "claims": profile_claims,
-        "relationships": relationships or [],
+        "relationships": normalized_relationships,
         "verification": {
             "resolution_version": resolution.get("resolution_version", "none"),
             "verification_event_count": resolution.get("verification_event_count", 0),
