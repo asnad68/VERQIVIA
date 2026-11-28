@@ -29,8 +29,17 @@
 
   function statusClass(status) {
     if (status === "VERIFIED" || status === "SOURCE-VERIFIED") return "status-ok";
-    if (status === "SELF-CLAIMED" || status === "INCONCLUSIVE") return "status-warn";
-    if (status === "REVOKED" || status === "NOT-VERIFIED") return "status-bad";
+    if (
+      status === "SELF-CLAIMED" ||
+      status === "INCONCLUSIVE" ||
+      status === "NOT_YET_VALID" ||
+      status === "NOT_TIME_BOUNDED"
+    ) return "status-warn";
+    if (
+      status === "EXPIRED" ||
+      status === "REVOKED" ||
+      status === "NOT-VERIFIED"
+    ) return "status-bad";
     return "status-neutral";
   }
 
@@ -540,6 +549,11 @@
         const currentStatus = eventStatus || claim.status || claim.recorded_status || "UNKNOWN";
         const recordedStatus = claim.recorded_status || claim.status || "UNKNOWN";
         const evidenceIds = event?.evidence || event?.evidence_ids || [];
+        const validity = claim.validity || { state: "NOT_TIME_BOUNDED" };
+        const validityState = validity.state || "NOT_TIME_BOUNDED";
+        const validUntil = validity.valid_until
+          ? `<span>Valid until: ${escapeHtml(formatDate(validity.valid_until))}</span>`
+          : "";
 
         return `
           <article class="claim-card">
@@ -560,6 +574,8 @@
               <span>Recorded: ${escapeHtml(recordedStatus)}</span>
               <span>Current event: ${escapeHtml(eventStatus || "NONE")}</span>
               <span>Evidence: ${evidenceIds.length}</span>
+              <span class="status ${statusClass(validityState)}">Validity: ${escapeHtml(validityState)}</span>
+              ${validUntil}
             </div>
           </article>`;
       })
