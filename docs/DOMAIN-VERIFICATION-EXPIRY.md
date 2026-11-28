@@ -26,9 +26,9 @@ A time-bounded response includes `evaluated_at`, `valid_from` and/or `valid_unti
 
 ## What this does not do
 
-This feature evaluates timestamps already recorded in the data. It does **not** perform DNS queries, verify current domain control automatically, or renew evidence. A domain claim can be marked `CURRENT` only with respect to its recorded time window; the system is not claiming that a live domain check was run at response time.
+The timestamp evaluator itself only evaluates the recorded window; it does not query DNS at read time. The enrollment gateway now performs the signed DNS TXT challenge check during official organization registration and stores a separate Evidence record plus a Verification Event in the same atomic bundle. A `CURRENT` state still describes the recorded validity interval, not a DNS check performed at the moment a buyer opens the profile.
 
-A production pilot still needs a configured domain-control procedure that produces fresh evidence and a new verification event, plus deployment of the API and an independently tested end-to-end flow.
+Automatic re-checking after expiry is not implemented. A refresh must obtain a new signed challenge, observe the expected TXT record, and append a new evidence/verification event. The live API/enrollment service remains deployment-gated, so this code path still needs end-to-end validation against a real DNS zone before external users rely on it.
 
 ## Minimum acceptance tests
 
