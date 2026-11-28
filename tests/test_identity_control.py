@@ -58,7 +58,7 @@ class IdentityControlTests(unittest.TestCase):
 
     def test_dns_txt_control_check_accepts_exact_challenge_value(self):
         class Answer:
-            strings = [b"NOTHING-DOMAIN-VERIFICATION=fixed-challenge-token"]
+            strings = [b"NOTHING-DOMAIN-VERIFICATION=fixed-challenge-token-12345"]
 
         class Resolver:
             def __init__(self, answers=None, error=None):
@@ -74,7 +74,7 @@ class IdentityControlTests(unittest.TestCase):
 
         challenge = build_domain_challenge(
             "example.com",
-            challenge="fixed-challenge-token",
+            challenge="fixed-challenge-token-12345",
         )
         resolver = Resolver([Answer()])
         self.assertTrue(verify_domain_txt(challenge, resolver))
