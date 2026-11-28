@@ -10,6 +10,8 @@ from urllib.parse import urlparse
 NOTHING_ID_RE = re.compile(r"^NTH-[0-9]{6}$")
 CLM_ID_RE = re.compile(r"^CLM-[0-9]{6}$")
 EVM_ADDRESS_RE = re.compile(r"^0x[a-fA-F0-9]{40}$")
+EVIDENCE_ID_RE = re.compile(r"^EVD-[0-9]{6}$")
+VERIFICATION_EVENT_ID_RE = re.compile(r"^VER-[0-9]{6}$")
 
 
 class EnrollmentValidationError(ValueError):
@@ -242,6 +244,88 @@ def build_organization_controlled_identity(
         },
         "claims": claims,
         "revocation": {"status": "NOT_REVOKED"},
+    }
+
+
+def build_organization_controlled_bundle(
+    draft: RegistrationDraft,
+    nothing_id: str,
+    *,
+    authorization_method: str,
+    controlled_domain: str,
+    evidence_id: str,
+    event_id: str,
+    now: datetime | None = None,
+    validity_days: int = 30,
+) -> dict:
+    """Build an atomic identity/evidence/event bundle for a successful DNS check."""
+    if not EVIDENCE_ID_RE.fullmatch(evidence_id):
+        raise EnrollmentValidationError("invalid evidence ID")
+    if not VERIFICATION_EVENT_ID_RE.fullmatch(event_id):
+        raise EnrollmentValidationError("invalid verification event ID")
+    current = now or datetime.now(timezone.utc)
+    if current.tzinfo is None or current.utcoffset() is None:
+        raise EnrollmentValidationError("now must include a timezone")
+    current = current.astimezone(timezone.utc).replace(microsecond=0)
+    checked_at = current.isoformat().replace("+00:00", "Z")
+    domain = controlled_domain.strip().lower().rstrip(".")
+    identity = build_organization_controlled_identity(
+        draft,
+        nothing_id,
+        authorization_method=authorization_method,
+        controlled_domain=domain,
+        now=current,
+        validity_days=validity_days,
+    )
+    domain_claim = identity["claims"][0]
+    record_name = f"_nothing-challenge.{domain}"
+    evidence = {
+        "evidence_id": evidence_id,
+        "version": "0.1",
+        "type": "domain_control",
+        "source": {
+            "reference": f"dns-txt:{record_name}",
+            "title": "VERQIVIA DNS TXT domain-control challenge",
+            "publisher": "VERQIVIA enrollment gateway",
+            "accessed_at": checked_at,
+        },
+        "collected_at": checked_at,
+        "integrity": {"method": "none"},
+        "notes": (
+            "A matching, unexpired VERQIVIA DNS TXT challenge was observed. "
+            "This records domain control at check time; it does not establish "
+            "legal ownership or guarantee ongoing control."
+        ),
+    }
+    event = {
+        "event_id": event_id,
+        "version": "0.1",
+        "occurred_at": checked_at,
+        "subject": nothing_id,
+        "claim_id": domain_claim["claim_id"],
+        "procedure": {
+            "id": "NOTHING-DOMAIN-CONTROL-CHECK",
+            "version": "0.1",
+        },
+        "verifier": {
+            "type": "automated",
+            "identifier": "verqivia-enrollment-gateway",
+        },
+        "evidence": [evidence_id],
+        "result": {
+            "status": "SOURCE-VERIFIED",
+            "scope": (
+                f"Control of DNS TXT record {record_name} was demonstrated at "
+                f"{checked_at}. This is not a legal ownership determination; "
+                "the claim has a separate finite validity window."
+            ),
+            "reason": "Matching unexpired signed VERQIVIA DNS challenge observed.",
+        },
+    }
+    return {
+        "identities": [identity],
+        "evidence": [evidence],
+        "verification_events": [event],
     }
 
 
