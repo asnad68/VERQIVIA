@@ -3,6 +3,8 @@ import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
+from jsonschema import Draft202012Validator, FormatChecker
+
 from src.nothing_api import _identity_view
 from src.nothing_verify import ValidationError, evaluate_claim_validity, validate_identity
 from src.verqivia_profile import build_portable_profile
