@@ -1689,14 +1689,15 @@ class NothingApiHandler(BaseHTTPRequestHandler):
                 generated_at=bundle.last_modified,
             ),
         }
-        has_time_bounded_claims = any(
-            claim.get("valid_from") is not None or claim.get("valid_until") is not None
-            for claim in identity["claims"]
+        has_time_bounded_records = any(
+            record.get("valid_from") is not None or record.get("valid_until") is not None
+            for collection in ("claims", "domains", "relationships")
+            for record in profile.get(collection, [])
         )
         self._serve_json(
             payload,
             bundle.last_modified,
-            allow_cache=not has_time_bounded_claims,
+            allow_cache=not has_time_bounded_records,
         )
 
     def _get_identity_verification_events(
