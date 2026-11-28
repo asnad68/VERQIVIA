@@ -59,6 +59,7 @@ class ReferenceApiHttpTests(unittest.TestCase):
         claim = payload["data"]["claims"][0]
         self.assertEqual(claim["id"], "CLM-000001")
         self.assertEqual(claim["current_verification"]["event_id"], "VER-000001")
+        self.assertEqual(claim["validity"]["state"], "NOT_TIME_BOUNDED")
         self.assertEqual(
             claim["current_verification"]["procedure"]["id"],
             "NOTHING-BASIC-SOURCE-CHECK",
