@@ -25,14 +25,18 @@ from src.nothing_billing import ConfirmationPolicy, SubscriptionBillingService
 from src.nothing_chain_adapters import EvmJsonRpcAdapter
 from src.nothing_enrollment import (
     EnrollmentValidationError,
+    NOTHING_ID_RE,
     RegistrationDraft,
     candidate_nothing_ids,
+    build_domain_control_refresh_bundle,
     validate_wallet_address,
     normalize_chain_id,
     build_self_claimed_identity,
     build_organization_controlled_bundle,
 )
 from src.nothing_postgres import PostgreSQLNothingStore
+from src.nothing_protocol import RelationshipError, resolve_claim_relationships
+from src.nothing_verify import ValidationError
 from src.nothing_payments import PaymentInvoice
 from src.nothing_store import (
     ConflictError,
@@ -570,6 +574,200 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path.rstrip("/") or "/"
         if not self._limit():
             return
+        if path == "/v1/organization/domain-refresh":
+            store = None
+            try:
+                _require_identity_control()
+                if len(DOMAIN_CHALLENGE_SECRET) < 32:
+                    raise RuntimeError("domain verification is not configured")
+                payload = _safe_json(_read_body(self))
+                nothing_id = str(payload.get("nothing_id", "")).strip()
+                if not NOTHING_ID_RE.fullmatch(nothing_id):
+                    raise EnrollmentValidationError("nothing_id must match NTH-XXXXXX")
+                domain = normalize_domain(payload.get("domain", ""))
+                token = str(payload.get("challenge", "")).strip()
+                if not token:
+                    raise EnrollmentValidationError("challenge is required")
+
+                # Do not touch identity data until the signed, unexpired DNS
+                # challenge has been verified against the exact requested domain.
+                challenge_digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+                if not _verify_domain_control(domain, token):
+                    self._error(
+                        403,
+                        "DOMAIN_CONTROL_NOT_PROVEN",
+                        "The signed challenge is invalid, expired, or not present in DNS.",
+                    )
+                    return
+
+                store = PostgreSQLNothingStore.from_environment()
+                bundle = store.get_identity_bundle(nothing_id)
+                identity = bundle.identity.record
+                if identity.get("revocation", {}).get("status") == "REVOKED":
+                    raise ConflictError("a revoked identity cannot be domain-refreshed")
+
+                # Updating an identity changes its resource hash. Without an
+                # issuer signing workflow here, refuse to silently invalidate
+                # any published proof envelope for that identity.
+                if bundle.proofs:
+                    raise ConflictError(
+                        "this identity has a cryptographic proof; refresh is blocked "
+                        "until a new proof can be issued for the updated revision"
+                    )
+
+                events = [item.record for item in bundle.events]
+                evidence = list(bundle.evidence)
+                resolution = resolve_claim_relationships(
+                    identity,
+                    evidence,
+                    events,
+                    bundle.registry,
+                )
+                domain_reference = f"_nothing-challenge.{domain} (DNS TXT)"
+                matches = [
+                    claim for claim in identity.get("claims", [])
+                    if claim.get("source", {}).get("type") == "domain_control"
+                    and claim.get("source", {}).get("reference") == domain_reference
+                ]
+                if len(matches) != 1:
+                    raise ConflictError(
+                        "identity does not have exactly one registered domain-control claim for this domain"
+                    )
+                domain_claim = matches[0]
+                if domain_claim.get("status") != "SOURCE-VERIFIED":
+                    raise ConflictError(
+                        "only an active SOURCE-VERIFIED domain-control claim can be refreshed"
+                    )
+                claim_report = resolution["claims"][domain_claim["claim_id"]]
+                current_event_id = claim_report.get("current_event_id")
+                if claim_report.get("current_status") == "REVOKED":
+                    raise ConflictError(
+                        "a revoked verification event cannot be reactivated by DNS refresh"
+                    )
+
+                # Derive IDs from this identity and this one-time challenge. A
+                # repeated challenge will collide deterministically and be
+                # rejected rather than creating duplicate refresh events.
+                seed = hashlib.sha256(
+                    f"{nothing_id}:{domain}:{challenge_digest}".encode("utf-8")
+                ).hexdigest()
+                selected_ids = None
+                for candidate in candidate_nothing_ids(seed, 64):
+                    suffix = candidate.split("-", 1)[1]
+                    evidence_id = f"EVD-{suffix}"
+                    event_id = f"VER-{suffix}"
+                    evidence_exists = event_exists = False
+                    try:
+                        prior_evidence = store.get_evidence(evidence_id)
+                        evidence_exists = True
+                    except NotFoundError:
+                        prior_evidence = None
+                    try:
+                        prior_event = store.get_event(event_id)
+                        event_exists = True
+                    except NotFoundError:
+                        prior_event = None
+                    if evidence_exists or event_exists:
+                        if (
+                            prior_evidence is not None
+                            and challenge_digest in str(prior_evidence.record.get("notes", ""))
+                            and prior_event is not None
+                        ):
+                            raise ConflictError(
+                                "this domain challenge has already been used for a refresh"
+                            )
+                        continue
+                    selected_ids = (evidence_id, event_id)
+                    break
+                if selected_ids is None:
+                    raise ConflictError(
+                        "could not allocate unique evidence and verification-event identifiers"
+                    )
+
+                refresh_bundle = build_domain_control_refresh_bundle(
+                    identity,
+                    controlled_domain=domain,
+                    evidence_id=selected_ids[0],
+                    event_id=selected_ids[1],
+                    supersedes_event_id=current_event_id,
+                    now=datetime.now(timezone.utc),
+                    validity_days=DOMAIN_VERIFICATION_VALIDITY_DAYS,
+                    challenge_digest=challenge_digest,
+                )
+                resolved = resolve_claim_relationships(
+                    refresh_bundle["identities"][0],
+                    evidence + refresh_bundle["evidence"],
+                    events + refresh_bundle["verification_events"],
+                    bundle.registry,
+                )
+                refreshed_claim = resolved["claims"][domain_claim["claim_id"]]
+                if (
+                    refreshed_claim["current_event_id"] != selected_ids[1]
+                    or refreshed_claim["current_status"] != "SOURCE-VERIFIED"
+                    or refreshed_claim["status_consistency"] != "CONSISTENT"
+                ):
+                    raise ConflictError(
+                        "the refreshed domain-control graph did not resolve to a consistent current event"
+                    )
+
+                raw = json.dumps(
+                    refresh_bundle,
+                    ensure_ascii=False,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                ).encode("utf-8")
+                stored = store.ingest_bundle(
+                    refresh_bundle,
+                    actor=ACTOR,
+                    idempotency_key=f"domain-refresh:{nothing_id}:{challenge_digest}",
+                    request_sha256=hashlib.sha256(raw).hexdigest(),
+                    ingestion_id=str(uuid.uuid4()),
+                )
+                if getattr(stored, "replayed", False):
+                    raise ConflictError(
+                        "this domain challenge has already been used for a refresh"
+                    )
+                refreshed_identity = refresh_bundle["identities"][0]
+                refreshed_domain_claim = next(
+                    claim for claim in refreshed_identity["claims"]
+                    if claim["claim_id"] == domain_claim["claim_id"]
+                )
+                self._send(200, {"data": {
+                    "refreshed": True,
+                    "nothing_id": nothing_id,
+                    "domain": domain,
+                    "valid_from": refreshed_domain_claim["valid_from"],
+                    "valid_until": refreshed_domain_claim["valid_until"],
+                    "verification_event_id": selected_ids[1],
+                    "supersedes_event_id": current_event_id,
+                    "evidence_id": selected_ids[0],
+                    "challenge_reused": False,
+                }})
+            except EnrollmentValidationError as exc:
+                self._error(400, "INVALID_REQUEST", str(exc))
+            except ConflictError as exc:
+                self._error(409, "DOMAIN_REFRESH_CONFLICT", str(exc))
+            except NotFoundError:
+                self._error(404, "IDENTITY_NOT_FOUND", "The requested identity does not exist.")
+            except (ValidationError, RelationshipError):
+                self._error(
+                    409,
+                    "DOMAIN_REFRESH_CONFLICT",
+                    "The identity's current verification history is not eligible for refresh.",
+                )
+            except IdentityControlError:
+                self._error(400, "DOMAIN_CHALLENGE_INVALID", "The domain challenge could not be validated.")
+            except RuntimeError:
+                self._error(503, "DOMAIN_VERIFICATION_UNAVAILABLE", "Domain verification is not configured on this deployment.")
+            except StoreError:
+                self._error(503, "DOMAIN_REFRESH_UNAVAILABLE", "The identity store is temporarily unavailable.")
+            except Exception:
+                self._error(503, "DOMAIN_REFRESH_UNAVAILABLE", "The domain refresh could not be completed.")
+            finally:
+                if store is not None:
+                    store.close()
+            return
+
         if path == "/v1/auth/wallet/challenge":
             try:
                 _require_wallet_auth()
