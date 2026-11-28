@@ -76,6 +76,7 @@ The challenge is signed by a server-side secret, expires quickly and is verified
 DNS control is intentionally independent of the login provider.
 
 A successful official-registration domain check is recorded with an explicit validity window on the domain-control claim. The pilot default is 30 days, controlled by `NOTHING_DOMAIN_VERIFICATION_VALIDITY_DAYS` (allowed range 1–365). Once the window expires, the recorded claim remains in the audit history but consumers should see its separate temporal state as `EXPIRED`. This clock-based expiry does not automatically re-run DNS; a refresh still needs a new challenge, a successful DNS check, and a new evidence/verification event.
+New successful organization registrations also attach a dedicated `domain_control` Evidence record and a `NOTHING-DOMAIN-CONTROL-CHECK@0.1` Verification Event in the same atomic ingestion transaction. The procedure is registered in both the source registry and the deployment seed registry so the PostgreSQL-backed verifier can resolve it.
 
 ## Official-name policy
 
