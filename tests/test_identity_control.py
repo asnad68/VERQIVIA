@@ -1,6 +1,7 @@
 import unittest
+from datetime import datetime, timezone
 
-from src.nothing_enrollment import RegistrationDraft
+from src.nothing_enrollment import EnrollmentValidationError, RegistrationDraft
 from src.nothing_identity_control import (
     IdentityControlError,
     build_domain_challenge,
@@ -11,6 +12,7 @@ from src.nothing_identity_control import (
     normalize_domain,
     verify_google_workspace_principal,
     wallet_principal,
+    verify_domain_txt,
 )
 from src.nothing_enrollment import build_organization_controlled_identity
 
@@ -54,6 +56,58 @@ class IdentityControlTests(unittest.TestCase):
         self.assertEqual(challenge.record_value, "NOTHING-DOMAIN-VERIFICATION=fixed-test-token-12345678901234567890")
         self.assertEqual(len(challenge.challenge_digest), 64)
 
+    def test_dns_txt_control_check_accepts_exact_challenge_value(self):
+        class Answer:
+            strings = [b"NOTHING-DOMAIN-VERIFICATION=fixed-challenge-token-12345"]
+
+        class Resolver:
+            def __init__(self, answers=None, error=None):
+                self.answers = answers or []
+                self.error = error
+                self.calls = []
+
+            def resolve(self, name, rdtype="TXT", lifetime=5.0):
+                self.calls.append((name, rdtype, lifetime))
+                if self.error:
+                    raise self.error
+                return self.answers
+
+        challenge = build_domain_challenge(
+            "example.com",
+            challenge="fixed-challenge-token-12345",
+        )
+        resolver = Resolver([Answer()])
+        self.assertTrue(verify_domain_txt(challenge, resolver))
+        self.assertEqual(
+            resolver.calls,
+            [("_nothing-challenge.example.com", "TXT", 5.0)],
+        )
+
+    def test_dns_txt_control_check_fails_closed_for_missing_or_wrong_record(self):
+        class Answer:
+            strings = [b"NOTHING-DOMAIN-VERIFICATION=wrong-token"]
+
+        class Resolver:
+            def resolve(self, name, rdtype="TXT", lifetime=5.0):
+                return [Answer()]
+
+        challenge = build_domain_challenge(
+            "example.com",
+            challenge="expected-challenge-token",
+        )
+        self.assertFalse(verify_domain_txt(challenge, Resolver()))
+
+    def test_dns_txt_control_check_fails_closed_on_resolver_error(self):
+        class Resolver:
+            def resolve(self, name, rdtype="TXT", lifetime=5.0):
+                raise TimeoutError("synthetic DNS timeout")
+
+        challenge = build_domain_challenge(
+            "example.com",
+            challenge="expected-challenge-token",
+        )
+        self.assertFalse(verify_domain_txt(challenge, Resolver()))
+
     def test_wallet_is_not_company_ownership_by_itself(self):
         principal = wallet_principal(
             subject="wallet-subject",
@@ -89,6 +143,69 @@ class IdentityControlTests(unittest.TestCase):
         self.assertEqual(identity["claims"][0]["status"], "SOURCE-VERIFIED")
         self.assertEqual(identity["claims"][1]["status"], "SELF-CLAIMED")
         self.assertEqual(identity["claims"][2]["status"], "SELF-CLAIMED")
+
+    def test_organization_control_claim_expires_after_default_30_days(self):
+        draft = RegistrationDraft.from_mapping({
+            "name": "Example Ltd",
+            "website": "https://example.com",
+            "domains": ["example.com"],
+        })
+        checked_at = datetime(2026, 10, 2, 20, 0, 0, tzinfo=timezone.utc)
+        identity = build_organization_controlled_identity(
+            draft,
+            "NTH-000124",
+            authorization_method="google_oidc+dns_txt",
+            controlled_domain="example.com",
+            now=checked_at,
+        )
+        domain_claim = identity["claims"][0]
+        self.assertEqual(domain_claim["valid_from"], "2026-10-02T20:00:00Z")
+        self.assertEqual(domain_claim["valid_until"], "2026-11-01T20:00:00Z")
+        self.assertEqual(domain_claim["status"], "SOURCE-VERIFIED")
+        from src.nothing_verify import evaluate_claim_validity
+        self.assertEqual(
+            evaluate_claim_validity(
+                domain_claim,
+                as_of=datetime(2026, 11, 1, 20, 0, 0, tzinfo=timezone.utc),
+            )["state"],
+            "EXPIRED",
+        )
+
+    def test_domain_control_validity_period_can_be_configured(self):
+        draft = RegistrationDraft.from_mapping({"name": "Example Ltd", "domains": ["example.com"]})
+        identity = build_organization_controlled_identity(
+            draft,
+            "NTH-000125",
+            authorization_method="google_oidc+dns_txt",
+            controlled_domain="example.com",
+            now=datetime(2026, 10, 2, 20, 0, 0, tzinfo=timezone.utc),
+            validity_days=7,
+        )
+        self.assertEqual(identity["claims"][0]["valid_until"], "2026-10-09T20:00:00Z")
+
+    def test_domain_control_validity_period_rejects_out_of_range_values(self):
+        draft = RegistrationDraft.from_mapping({"name": "Example Ltd", "domains": ["example.com"]})
+        for invalid_days in (0, -1, 366, True, 2.5):
+            with self.subTest(validity_days=invalid_days):
+                with self.assertRaises(EnrollmentValidationError):
+                    build_organization_controlled_identity(
+                        draft,
+                        "NTH-000126",
+                        authorization_method="google_oidc+dns_txt",
+                        controlled_domain="example.com",
+                        validity_days=invalid_days,
+                    )
+
+    def test_domain_control_identity_rejects_naive_datetime(self):
+        draft = RegistrationDraft.from_mapping({"name": "Example Ltd", "domains": ["example.com"]})
+        with self.assertRaises(EnrollmentValidationError):
+            build_organization_controlled_identity(
+                draft,
+                "NTH-000127",
+                authorization_method="google_oidc+dns_txt",
+                controlled_domain="example.com",
+                now=datetime(2026, 10, 2, 20, 0, 0),
+            )
 
     def test_wrong_domain_cannot_pass_apple_automatic_gate(self):
         principal = wallet_principal(

@@ -1,7 +1,10 @@
 import unittest
+from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
 
 from src import nothing_enrollment_gateway as gateway
 from src.nothing_enrollment import RegistrationDraft
+from src.nothing_identity_control import issue_domain_challenge_token
 
 
 class FakeStore:
@@ -43,6 +46,43 @@ class EnrollmentGatewayTests(unittest.TestCase):
             draft,
         )
         self.assertEqual(authorization["domain"], "apple.com")
+
+    def test_domain_control_uses_dns_only_after_signed_challenge_validation(self):
+        secret = "synthetic-test-secret-" + ("x" * 32)
+        now = datetime.now(timezone.utc)
+        valid = issue_domain_challenge_token(
+            "example.com",
+            secret,
+            now=now,
+            ttl_seconds=300,
+        )
+        expired = issue_domain_challenge_token(
+            "example.com",
+            secret,
+            now=now - timedelta(seconds=600),
+            ttl_seconds=300,
+        )
+
+        with patch.object(gateway, "DOMAIN_CHALLENGE_SECRET", secret), \
+             patch.object(gateway, "verify_domain_txt", return_value=True) as dns_check:
+            self.assertTrue(gateway._verify_domain_control("example.com", valid.challenge))
+            dns_check.assert_called_once()
+            dns_check.reset_mock()
+
+            self.assertFalse(gateway._verify_domain_control("example.com", expired.challenge))
+            dns_check.assert_not_called()
+
+    def test_domain_control_rejects_challenge_for_another_domain_before_dns(self):
+        secret = "synthetic-test-secret-" + ("x" * 32)
+        challenge = issue_domain_challenge_token(
+            "example.com",
+            secret,
+            ttl_seconds=300,
+        )
+        with patch.object(gateway, "DOMAIN_CHALLENGE_SECRET", secret), \
+             patch.object(gateway, "verify_domain_txt", return_value=True) as dns_check:
+            self.assertFalse(gateway._verify_domain_control("other.example", challenge.challenge))
+            dns_check.assert_not_called()
 
     def test_rate_limiter_bounds_unique_key_memory(self):
         limiter = gateway.RateLimiter(max_keys=2)

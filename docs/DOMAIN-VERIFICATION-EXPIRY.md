@@ -11,6 +11,8 @@ The identity claim can carry ISO-8601 timestamps:
 - `valid_from` — inclusive start of the recorded validity window;
 - `valid_until` — exclusive end of the recorded validity window.
 
+New organization-controlled identities now receive a finite validity window on the **domain-control claim** by default: 30 days from the successful verification timestamp. Operators can set `NOTHING_DOMAIN_VERIFICATION_VALIDITY_DAYS` to a deliberate value from 1 through 365 days. This is an initial VERQIVIA pilot policy, not an external industry standard. Other self-claimed name/website statements are not promoted to independently verified claims by this setting.
+
 The identity API and portable profile return a separate `validity` object. Its `state` is:
 
 - `CURRENT` — the timestamp is within a recorded window with a finite end;

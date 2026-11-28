@@ -72,6 +72,9 @@ RATE_MAX = max(1, int(os.getenv("NOTHING_ENROLLMENT_RATE_LIMIT_MAX_REQUESTS", "1
 HTTP_REQUEST_TIMEOUT_SECONDS = max(1.0, float(os.getenv("NOTHING_HTTP_REQUEST_TIMEOUT_SECONDS", "15")))
 DOMAIN_CHALLENGE_SECRET = os.getenv("NOTHING_DOMAIN_CHALLENGE_SECRET", "").strip()
 DOMAIN_CHALLENGE_TTL_SECONDS = max(300, min(86400, int(os.getenv("NOTHING_DOMAIN_CHALLENGE_TTL_SECONDS", "1800"))))
+DOMAIN_VERIFICATION_VALIDITY_DAYS = max(
+    1, min(365, int(os.getenv("NOTHING_DOMAIN_VERIFICATION_VALIDITY_DAYS", "30")))
+)
 IDENTITY_CONTROL_ENABLED = os.getenv("NOTHING_IDENTITY_CONTROL_ENABLED", "false").lower() in {"1", "true", "yes"}
 WALLET_AUTH_ENABLED = os.getenv("NOTHING_WALLET_AUTH_ENABLED", "false").lower() in {"1", "true", "yes"}
 WALLET_CHALLENGE_TTL_SECONDS = max(120, min(900, int(os.getenv("NOTHING_WALLET_CHALLENGE_TTL_SECONDS", "300"))))
@@ -321,6 +324,7 @@ def _public_identity(
                 candidate,
                 authorization_method=str(authorization.get("authorization_method", "wallet_siwe+dns_txt")),
                 controlled_domain=str(authorization["domain"]),
+                validity_days=DOMAIN_VERIFICATION_VALIDITY_DAYS,
             )
         else:
             identity = build_self_claimed_identity(draft, candidate)
