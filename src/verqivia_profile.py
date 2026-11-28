@@ -50,7 +50,7 @@ def build_portable_profile(
     cryptographic_proofs: list[Mapping[str, Any]] | None = None,
     as_of: datetime | None = None,
 ) -> dict[str, Any]:
-    """Build a deterministic exchange profile from a validated v0.1 bundle."""
+    """Build a profile, evaluating explicit validity windows at ``as_of`` or now."""
     validate_identity(identity)
 
     events = verification_events or []
