@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -97,6 +97,24 @@ def _required_datetime(value: Any, field: str) -> None:
     _require(isinstance(value, str), f"{field} must be an ISO-8601 string")
     _optional_datetime(value, field)
 
+def _parse_datetime_value(value: Any, field: str) -> datetime:
+    """Parse a validated offset-aware timestamp and normalize it to UTC."""
+    _require(isinstance(value, str), f"{field} must be an ISO-8601 string")
+    _require(
+        DATETIME_RE.fullmatch(value) is not None,
+        f"{field} must match the VERQIVIA date-time profile",
+    )
+    normalized = value[:-1] + "+00:00" if value.endswith(("Z", "z")) else value
+    try:
+        parsed = datetime.fromisoformat(normalized)
+    except ValueError as exc:
+        raise ValidationError(f"{field} must be a valid ISO-8601 date-time") from exc
+    _require(
+        parsed.tzinfo is not None and parsed.utcoffset() is not None,
+        f"{field} must include a timezone offset",
+    )
+    return parsed.astimezone(timezone.utc)
+
 
 def _optional_uri(value: Any, field: str) -> None:
     if value is not None:
@@ -181,8 +199,16 @@ def validate_identity(record: Mapping[str, Any]) -> None:
         if "authorization" in claim:
             _validate_authorization(claim["authorization"])
 
-        _optional_datetime(claim.get("valid_from"), "claim.valid_from")
-        _optional_datetime(claim.get("valid_until"), "claim.valid_until")
+        valid_from = claim.get("valid_from")
+        valid_until = claim.get("valid_until")
+        _optional_datetime(valid_from, "claim.valid_from")
+        _optional_datetime(valid_until, "claim.valid_until")
+        if valid_from is not None and valid_until is not None:
+            _require(
+                _parse_datetime_value(valid_from, "claim.valid_from")
+                < _parse_datetime_value(valid_until, "claim.valid_until"),
+                "claim.valid_from must be earlier than claim.valid_until",
+            )
 
     if "revocation" in record:
         revocation = record["revocation"]
@@ -195,6 +221,64 @@ def validate_identity(record: Mapping[str, Any]) -> None:
         )
         _optional_string(revocation.get("reason"), "revocation.reason")
         _optional_datetime(revocation.get("revoked_at"), "revocation.revoked_at")
+
+
+def evaluate_claim_validity(
+    claim: Mapping[str, Any],
+    *,
+    as_of: datetime | None = None,
+) -> dict[str, Any]:
+    """Evaluate an explicit claim validity window without changing its recorded status.
+
+    The interval is [valid_from, valid_until): valid_from is inclusive and
+    valid_until is exclusive. A missing valid_until never means that a
+    verification is freshly rechecked; it means no finite expiry was recorded.
+    """
+    valid_from = claim.get("valid_from")
+    valid_until = claim.get("valid_until")
+
+    if valid_from is None and valid_until is None:
+        return {"state": "NOT_TIME_BOUNDED"}
+
+    current = as_of or datetime.now(timezone.utc)
+    _require(isinstance(current, datetime), "as_of must be a datetime")
+    _require(
+        current.tzinfo is not None and current.utcoffset() is not None,
+        "as_of must include a timezone",
+    )
+    current = current.astimezone(timezone.utc)
+
+    start = (
+        _parse_datetime_value(valid_from, "claim.valid_from")
+        if valid_from is not None
+        else None
+    )
+    end = (
+        _parse_datetime_value(valid_until, "claim.valid_until")
+        if valid_until is not None
+        else None
+    )
+    if start is not None and end is not None:
+        _require(start < end, "claim.valid_from must be earlier than claim.valid_until")
+
+    if start is not None and current < start:
+        state = "NOT_YET_VALID"
+    elif end is not None and current >= end:
+        state = "EXPIRED"
+    elif end is not None:
+        state = "CURRENT"
+    else:
+        state = "NOT_TIME_BOUNDED"
+
+    result: dict[str, Any] = {
+        "state": state,
+        "evaluated_at": current.replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+    }
+    if valid_from is not None:
+        result["valid_from"] = valid_from
+    if valid_until is not None:
+        result["valid_until"] = valid_until
+    return result
 
 
 def validate_evidence(record: Mapping[str, Any]) -> None:
