@@ -98,7 +98,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Returns one identity and its resolved claims. Each claim includes the recorded status, current verification event and a temporal validity assessment. The validity window does not independently recheck live domain control and is not a universal trust score."
       }
     },
     "/v1/evidence/{evidence_id}": {
@@ -1053,7 +1054,7 @@
           "Identity"
         ],
         "summary": "Resolve the portable VERQIVIA verification profile",
-        "description": "Returns an additive machine-readable profile for one identity. It is intended for software, procurement systems, marketplaces and AI agents. The profile does not grant trademark rights or create a universal trust score.",
+        "description": "Returns an additive machine-readable profile for one identity. Claims, domains and relationships may include a temporal validity assessment derived from explicit validity windows. This does not independently recheck live domain control, grant trademark rights or create a universal trust score.",
         "operationId": "getPortableVerificationProfile",
         "security": [],
         "parameters": [
@@ -1867,7 +1868,8 @@
           "id",
           "statement",
           "recorded_status",
-          "current_verification"
+          "current_verification",
+          "validity"
         ],
         "properties": {
           "id": {
@@ -1896,6 +1898,9 @@
                 "type": "null"
               }
             ]
+          },
+          "validity": {
+            "$ref": "#/components/schemas/TemporalValidityView"
           }
         }
       },
@@ -3164,6 +3169,17 @@
                 "verification_event_id": {
                   "type": "string",
                   "pattern": "^VER-[0-9]{6}$"
+                },
+                "valid_from": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "valid_until": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "validity": {
+                  "$ref": "#/components/schemas/TemporalValidityView"
                 }
               }
             }
@@ -3221,6 +3237,9 @@
                 "valid_until": {
                   "type": "string",
                   "format": "date-time"
+                },
+                "validity": {
+                  "$ref": "#/components/schemas/TemporalValidityView"
                 }
               }
             }
@@ -3289,6 +3308,9 @@
                 "valid_until": {
                   "type": "string",
                   "format": "date-time"
+                },
+                "validity": {
+                  "$ref": "#/components/schemas/TemporalValidityView"
                 }
               }
             }
@@ -3671,6 +3693,37 @@
           },
           "meta": {
             "$ref": "#/components/schemas/ApiMeta"
+          }
+        }
+      },
+      "TemporalValidityView": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "state"
+        ],
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "CURRENT",
+              "EXPIRED",
+              "NOT_YET_VALID",
+              "NOT_TIME_BOUNDED"
+            ],
+            "description": "Temporal evaluation of the explicit validity window; this does not itself recheck live domain control."
+          },
+          "evaluated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "valid_from": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "valid_until": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       }

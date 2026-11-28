@@ -99,6 +99,29 @@ class OpenApiContractTests(unittest.TestCase):
         self.assertIn("application/problem+json",
                       operation["responses"]["404"]["content"])
 
+    def test_temporal_validity_contract(self) -> None:
+        schemas = self.spec["components"]["schemas"]
+        validity = schemas["TemporalValidityView"]
+        self.assertEqual(
+            set(validity["properties"]["state"]["enum"]),
+            {"CURRENT", "EXPIRED", "NOT_YET_VALID", "NOT_TIME_BOUNDED"},
+        )
+        self.assertIn("validity", schemas["ClaimView"]["required"])
+        self.assertEqual(
+            schemas["ClaimView"]["properties"]["validity"]["$ref"],
+            "#/components/schemas/TemporalValidityView",
+        )
+        profile = schemas["PortableVerificationProfile"]
+        for collection in ("claims", "domains", "relationships"):
+            self.assertIn(
+                "validity",
+                profile["properties"][collection]["items"]["properties"],
+            )
+        example = json.loads(
+            (ROOT / "api/examples/get-identity-200.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(example["data"]["claims"][0]["validity"]["state"], "NOT_TIME_BOUNDED")
+
     def test_all_internal_refs_resolve_to_components(self) -> None:
         components = self.spec["components"]
 

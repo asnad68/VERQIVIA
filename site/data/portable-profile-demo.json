@@ -18,7 +18,10 @@
       "scope": "The example claim is supported by the referenced example source for this synthetic fixture only.",
       "evidence_ids": [
         "EVD-000001"
-      ]
+      ],
+      "validity": {
+        "state": "NOT_TIME_BOUNDED"
+      }
     }
   ],
   "relationships": [],

@@ -33,6 +33,7 @@
 - [x] Enforce procedure result allow-lists
 - [x] Enforce procedure lifecycle windows
 - [x] Enforce linear, acyclic supersession in v0.1
+- [x] Evaluate explicit claim validity windows with UTC-safe expiry semantics
 
 ## Phase 3 — Verify Web
 - [x] Build public identity lookup page
@@ -82,6 +83,7 @@
 - [ ] Test verification lifecycle
 - [ ] Test procedure lifecycle changes
 - [ ] Test revocation and supersession workflows
+- [ ] Integrate a live domain-control check and issue refresh events when verification is renewed
 
 ## Phase 6 — Network
 - [x] Define interoperability boundaries

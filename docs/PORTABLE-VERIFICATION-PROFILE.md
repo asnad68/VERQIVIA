@@ -59,6 +59,14 @@ This preserves the core VERQIVIA rule:
 
 > **Verify the claim, not the reputation of the whole company.**
 
+## Temporal validity
+
+Claims, domains, and relationships may include `valid_from`, `valid_until`, and a derived `validity` object. Its state is one of `CURRENT`, `EXPIRED`, `NOT_YET_VALID`, or `NOT_TIME_BOUNDED`.
+
+The window uses UTC-normalized comparisons with an inclusive start and exclusive end. `NOT_TIME_BOUNDED` means no finite expiry was recorded; it must not be interpreted as proof that domain control is still current.
+
+This field does not make the profile a live DNS/domain-control monitor. Real-world domain refresh requires a configured verification procedure, new evidence, and a new verification event.
+
 ## Relationships
 
 The profile can express relationships such as:

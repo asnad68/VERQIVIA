@@ -42,6 +42,19 @@ The claim passed a defined VERQIVIA verification procedure with sufficient evide
 
 The claim must no longer be treated as valid.
 
+## Temporal validity windows
+
+Claims may include `valid_from` and `valid_until` timestamps. The verifier evaluates this window at the current UTC time without rewriting the stored claim status:
+
+- `CURRENT`: the explicit window is active;
+- `EXPIRED`: the time is at or after `valid_until`;
+- `NOT_YET_VALID`: the time is before `valid_from`;
+- `NOT_TIME_BOUNDED`: no finite expiry is recorded, so date metadata alone cannot establish current freshness.
+
+The interval is `[valid_from, valid_until)`: the start is inclusive and the end is exclusive. A claim with no `valid_until` is **not** treated as freshly rechecked forever. The result reports a separate validity state so historical verification status remains intact.
+
+This is a clock/window evaluation only. It does not perform a live DNS lookup, prove ongoing domain control, or refresh evidence automatically. A production domain-control workflow must run its configured check and publish new evidence and a verification event.
+
 ## Important limitation
 
 A verification status is always scoped.

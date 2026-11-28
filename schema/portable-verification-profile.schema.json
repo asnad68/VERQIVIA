@@ -117,6 +117,17 @@
           "verification_event_id": {
             "type": "string",
             "pattern": "^VER-[0-9]{6}$"
+          },
+          "valid_from": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "valid_until": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "validity": {
+            "$ref": "#/$defs/temporalValidity"
           }
         }
       }
@@ -174,6 +185,9 @@
           "valid_until": {
             "type": "string",
             "format": "date-time"
+          },
+          "validity": {
+            "$ref": "#/$defs/temporalValidity"
           }
         }
       }
@@ -242,6 +256,9 @@
           "valid_until": {
             "type": "string",
             "format": "date-time"
+          },
+          "validity": {
+            "$ref": "#/$defs/temporalValidity"
           }
         }
       }
@@ -382,6 +399,38 @@
     "disclaimer": {
       "type": "string",
       "minLength": 1
+    }
+  },
+  "$defs": {
+    "temporalValidity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state"
+      ],
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "CURRENT",
+            "EXPIRED",
+            "NOT_YET_VALID",
+            "NOT_TIME_BOUNDED"
+          ]
+        },
+        "evaluated_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "valid_from": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "valid_until": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
     }
   }
 }
