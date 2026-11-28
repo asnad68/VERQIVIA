@@ -47,7 +47,12 @@ class SQLiteNothingStoreTests(unittest.TestCase):
         store = self.make_store()
         result = store.import_json_bundle(ROOT, actor="test-import")
 
-        self.assertEqual(result["procedures_inserted"], 1)
+        expected_procedure_count = len(
+            json.loads(
+                (ROOT / "procedures/registry.json").read_text(encoding="utf-8")
+            )["procedures"]
+        )
+        self.assertEqual(result["procedures_inserted"], expected_procedure_count)
         self.assertEqual(result["identities_added"], 1)
         self.assertEqual(result["evidence_inserted"], 1)
         self.assertEqual(result["events_inserted"], 1)
