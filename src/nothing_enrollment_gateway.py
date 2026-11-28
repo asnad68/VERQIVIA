@@ -30,7 +30,7 @@ from src.nothing_enrollment import (
     validate_wallet_address,
     normalize_chain_id,
     build_self_claimed_identity,
-    build_organization_controlled_identity,
+    build_organization_controlled_bundle,
 )
 from src.nothing_postgres import PostgreSQLNothingStore
 from src.nothing_payments import PaymentInvoice
@@ -319,25 +319,83 @@ def _public_identity(
 
     for candidate in candidate_nothing_ids(digest, 64):
         if official and authorization is not None:
-            identity = build_organization_controlled_identity(
+            suffix = candidate.split("-", 1)[1]
+            bundle = build_organization_controlled_bundle(
                 draft,
                 candidate,
-                authorization_method=str(authorization.get("authorization_method", "wallet_siwe+dns_txt")),
+                authorization_method=str(
+                    authorization.get("authorization_method", "wallet_siwe+dns_txt")
+                ),
                 controlled_domain=str(authorization["domain"]),
+                evidence_id=f"EVD-{suffix}",
+                event_id=f"VER-{suffix}",
+                now=datetime.now(timezone.utc).replace(microsecond=0),
                 validity_days=DOMAIN_VERIFICATION_VALIDITY_DAYS,
             )
+            identity = bundle["identities"][0]
         else:
             identity = build_self_claimed_identity(draft, candidate)
+            bundle = {
+                "identities": [identity],
+                "evidence": [],
+                "verification_events": [],
+            }
 
         try:
             existing = store.get_identity(candidate)
-            if _content_hash(existing.record) == _content_hash(identity):
+            if _content_hash(existing.record) != _content_hash(identity):
+                continue
+            if not official:
                 return existing.record
-            continue
+            identity_already_exists = True
         except NotFoundError:
-            pass
+            existing = None
+            identity_already_exists = False
 
-        bundle = {"identities": [identity], "evidence": [], "verification_events": []}
+        # IDs derived from the identity suffix are only used when free. If this
+        # is an exact retry of a same-second identity, identical evidence/event
+        # records can be reused; a conflicting record moves to another candidate.
+        record_conflict = False
+        for collection, getter, id_field in (
+            ("evidence", store.get_evidence, "evidence_id"),
+            ("verification_events", store.get_event, "event_id"),
+        ):
+            for expected in bundle[collection]:
+                try:
+                    stored_record = getter(expected[id_field])
+                except NotFoundError:
+                    continue
+                if (
+                    not identity_already_exists
+                    or _content_hash(stored_record.record) != _content_hash(expected)
+                ):
+                    record_conflict = True
+                    break
+            if record_conflict:
+                break
+        if record_conflict:
+            continue
+
+        if identity_already_exists:
+            all_records_match = True
+            for collection, getter, id_field in (
+                ("evidence", store.get_evidence, "evidence_id"),
+                ("verification_events", store.get_event, "event_id"),
+            ):
+                for expected in bundle[collection]:
+                    try:
+                        stored_record = getter(expected[id_field])
+                    except NotFoundError:
+                        all_records_match = False
+                        break
+                    if _content_hash(stored_record.record) != _content_hash(expected):
+                        all_records_match = False
+                        break
+                if not all_records_match:
+                    break
+            if all_records_match:
+                return existing.record
+
         raw = json.dumps(
             bundle,
             ensure_ascii=False,
@@ -359,11 +417,15 @@ def _public_identity(
                 digest if official else None
             ),
             authorization_wallet_address=(
-                wallet if official else None
+                wallet if official
+                else None
             ),
         )
         if getattr(stored, "replayed", False):
-            return identity
+            identities = stored.data.get("identities", [])
+            if len(identities) != 1 or not identities[0].get("id"):
+                raise StoreError("stored enrollment idempotency result is invalid")
+            return store.get_identity(str(identities[0]["id"])).record
         return identity
     raise EnrollmentValidationError("could not allocate a unique VERQIVIA ID")
 
