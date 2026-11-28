@@ -34,6 +34,7 @@
 - [x] Enforce procedure lifecycle windows
 - [x] Enforce linear, acyclic supersession in v0.1
 - [x] Evaluate explicit claim validity windows with UTC-safe expiry semantics
+- [x] Give newly verified organization-domain claims a configurable finite validity period
 
 ## Phase 3 — Verify Web
 - [x] Build public identity lookup page
