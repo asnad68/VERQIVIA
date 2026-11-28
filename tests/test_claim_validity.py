@@ -116,6 +116,18 @@ class ClaimValidityTests(unittest.TestCase):
         self.assertEqual(profile["domains"][0]["validity"]["state"], "EXPIRED")
         self.assertEqual(profile["relationships"][0]["validity"]["state"], "EXPIRED")
         self.assertEqual(profile["claims"][0]["validity"]["state"], "NOT_TIME_BOUNDED")
+        schema = read_json(ROOT / "schema/portable-verification-profile.schema.json")
+        errors = list(
+            Draft202012Validator(schema, format_checker=FormatChecker()).iter_errors(profile)
+        )
+        self.assertEqual(errors, [])
+
+    def test_expired_claim_window_is_included_in_portable_profile(self) -> None:
+        identity = read_json(ROOT / "examples/NTH-000001.json")
+        identity["claims"][0]["valid_until"] = "2026-01-01T00:00:00Z"
+        profile = build_portable_profile(identity, as_of=self.as_of)
+        self.assertEqual(profile["claims"][0]["validity"]["state"], "EXPIRED")
+        self.assertEqual(profile["claims"][0]["valid_until"], "2026-01-01T00:00:00Z")
 
 
 if __name__ == "__main__":
