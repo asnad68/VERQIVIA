@@ -4,7 +4,7 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
 
 NOTHING_ID_RE = re.compile(r"^NTH-[0-9]{6}$")
@@ -155,14 +155,23 @@ def build_organization_controlled_identity(
     authorization_method: str,
     controlled_domain: str,
     now: datetime | None = None,
+    validity_days: int = 30,
 ) -> dict:
     if not NOTHING_ID_RE.fullmatch(nothing_id):
         raise EnrollmentValidationError("invalid Nothing ID")
     controlled_domain = controlled_domain.strip().lower().rstrip(".")
     if not controlled_domain or "." not in controlled_domain:
         raise EnrollmentValidationError("invalid controlled organization domain")
+    if isinstance(validity_days, bool) or not isinstance(validity_days, int):
+        raise EnrollmentValidationError("validity_days must be an integer from 1 to 365")
+    if not 1 <= validity_days <= 365:
+        raise EnrollmentValidationError("validity_days must be between 1 and 365")
     now = now or datetime.now(timezone.utc)
-    checked_at = now.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    if now.tzinfo is None or now.utcoffset() is None:
+        raise EnrollmentValidationError("now must include a timezone")
+    now = now.astimezone(timezone.utc).replace(microsecond=0)
+    checked_at = now.isoformat().replace("+00:00", "Z")
+    valid_until = (now + timedelta(days=validity_days)).isoformat().replace("+00:00", "Z")
     digest = draft.digest()
     claims = []
 
@@ -184,6 +193,7 @@ def build_organization_controlled_identity(
                 "method": authorization_method,
             },
             "valid_from": checked_at,
+            "valid_until": valid_until,
         }
     )
     claims.append(
