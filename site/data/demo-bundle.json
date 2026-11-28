@@ -72,7 +72,7 @@
   "procedure_registry": {
     "registry_id": "NOTHING-PROCEDURE-REGISTRY",
     "version": "0.1",
-    "updated_at": "2026-09-25T00:00:00Z",
+    "updated_at": "2026-11-28T00:00:00Z",
     "procedures": [
       {
         "id": "NOTHING-BASIC-SOURCE-CHECK",
@@ -115,6 +115,43 @@
         ],
         "published_at": "2026-09-25T00:00:00Z",
         "notes": "This procedure does not establish legal status, financial condition, reputation, ownership beyond the tested scope, or universal trustworthiness."
+      },
+      {
+        "id": "NOTHING-DOMAIN-CONTROL-CHECK",
+        "version": "0.1",
+        "title": "DNS Domain-Control Challenge Check",
+        "description": "Evaluate whether the registrant currently controls the claimed domain by checking an unexpired, signed VERQIVIA DNS TXT challenge.",
+        "status": "ACTIVE",
+        "method_class": "domain_control",
+        "allowed_results": [
+          "SOURCE-VERIFIED",
+          "NOT-VERIFIED",
+          "INCONCLUSIVE"
+        ],
+        "requires_evidence": true,
+        "evidence_types": [
+          "domain_control"
+        ],
+        "steps": [
+          {
+            "step_id": "STEP-01",
+            "description": "Validate the signed VERQIVIA challenge, expected domain and expiration before making a DNS query."
+          },
+          {
+            "step_id": "STEP-02",
+            "description": "Resolve the exact _nothing-challenge DNS TXT record with bounded network timeouts."
+          },
+          {
+            "step_id": "STEP-03",
+            "description": "Compare the full TXT value with the challenge issued for the requested domain."
+          },
+          {
+            "step_id": "STEP-04",
+            "description": "Record the DNS observation as evidence and attach it to a timestamped verification event with a finite claim-validity window."
+          }
+        ],
+        "published_at": "2026-11-28T00:00:00Z",
+        "notes": "Proves control of the challenged DNS record at the check time only. It does not establish legal ownership, trademark rights, financial standing or permanent domain control."
       }
     ]
   }

@@ -42,6 +42,12 @@ The claim passed a defined VERQIVIA verification procedure with sufficient evide
 
 The claim must no longer be treated as valid.
 
+## DNS domain-control procedure
+
+The official organization-enrollment path uses the versioned `NOTHING-DOMAIN-CONTROL-CHECK@0.1` procedure. It validates the signed, expiring VERQIVIA challenge before resolving the exact DNS TXT record. A successful initial check is persisted with a `domain_control` Evidence record and a Verification Event in the same ingestion bundle.
+
+The result is deliberately narrow: it indicates control of that DNS record at the check time. It is not legal ownership certification, and the defined validity window does not cause DNS to be queried automatically later.
+
 ## Temporal validity windows
 
 Claims may include `valid_from` and `valid_until` timestamps. The verifier evaluates this window at the current UTC time without rewriting the stored claim status:

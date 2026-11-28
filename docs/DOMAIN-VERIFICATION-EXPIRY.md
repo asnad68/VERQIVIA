@@ -13,6 +13,8 @@ The identity claim can carry ISO-8601 timestamps:
 
 New organization-controlled identities now receive a finite validity window on the **domain-control claim** by default: 30 days from the successful verification timestamp. Operators can set `NOTHING_DOMAIN_VERIFICATION_VALIDITY_DAYS` to a deliberate value from 1 through 365 days. This is an initial VERQIVIA pilot policy, not an external industry standard. Other self-claimed name/website statements are not promoted to independently verified claims by this setting.
 
+For new official organization registrations, the enrollment gateway now stores the domain-control claim together with a separate `domain_control` Evidence record and a `NOTHING-DOMAIN-CONTROL-CHECK@0.1` Verification Event, as one atomic ingestion bundle. The event records the exact scope and the evidence reference; the separate validity window expires on its own. The claim's `SOURCE-VERIFIED` label means only that the defined DNS challenge procedure passed at that time, not that the company has broad legal certification.
+
 The identity API and portable profile return a separate `validity` object. Its `state` is:
 
 - `CURRENT` — the timestamp is within a recorded window with a finite end;
@@ -24,9 +26,9 @@ A time-bounded response includes `evaluated_at`, `valid_from` and/or `valid_unti
 
 ## What this does not do
 
-This feature evaluates timestamps already recorded in the data. It does **not** perform DNS queries, verify current domain control automatically, or renew evidence. A domain claim can be marked `CURRENT` only with respect to its recorded time window; the system is not claiming that a live domain check was run at response time.
+The timestamp evaluator itself only evaluates the recorded window; it does not query DNS at read time. The enrollment gateway now performs the signed DNS TXT challenge check during official organization registration and stores a separate Evidence record plus a Verification Event in the same atomic bundle. A `CURRENT` state still describes the recorded validity interval, not a DNS check performed at the moment a buyer opens the profile.
 
-A production pilot still needs a configured domain-control procedure that produces fresh evidence and a new verification event, plus deployment of the API and an independently tested end-to-end flow.
+Automatic re-checking after expiry is not implemented. A refresh must obtain a new signed challenge, observe the expected TXT record, and append a new evidence/verification event. The live API/enrollment service remains deployment-gated, so this code path still needs end-to-end validation against a real DNS zone before external users rely on it.
 
 ## Minimum acceptance tests
 
