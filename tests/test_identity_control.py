@@ -1,6 +1,7 @@
 import unittest
+from datetime import datetime, timezone
 
-from src.nothing_enrollment import RegistrationDraft
+from src.nothing_enrollment import EnrollmentValidationError, RegistrationDraft
 from src.nothing_identity_control import (
     IdentityControlError,
     build_domain_challenge,
@@ -89,6 +90,69 @@ class IdentityControlTests(unittest.TestCase):
         self.assertEqual(identity["claims"][0]["status"], "SOURCE-VERIFIED")
         self.assertEqual(identity["claims"][1]["status"], "SELF-CLAIMED")
         self.assertEqual(identity["claims"][2]["status"], "SELF-CLAIMED")
+
+    def test_organization_control_claim_expires_after_default_30_days(self):
+        draft = RegistrationDraft.from_mapping({
+            "name": "Example Ltd",
+            "website": "https://example.com",
+            "domains": ["example.com"],
+        })
+        checked_at = datetime(2026, 10, 2, 20, 0, 0, tzinfo=timezone.utc)
+        identity = build_organization_controlled_identity(
+            draft,
+            "NTH-000124",
+            authorization_method="google_oidc+dns_txt",
+            controlled_domain="example.com",
+            now=checked_at,
+        )
+        domain_claim = identity["claims"][0]
+        self.assertEqual(domain_claim["valid_from"], "2026-10-02T20:00:00Z")
+        self.assertEqual(domain_claim["valid_until"], "2026-11-01T20:00:00Z")
+        self.assertEqual(domain_claim["status"], "SOURCE-VERIFIED")
+        from src.nothing_verify import evaluate_claim_validity
+        self.assertEqual(
+            evaluate_claim_validity(
+                domain_claim,
+                as_of=datetime(2026, 11, 1, 20, 0, 0, tzinfo=timezone.utc),
+            )["state"],
+            "EXPIRED",
+        )
+
+    def test_domain_control_validity_period_can_be_configured(self):
+        draft = RegistrationDraft.from_mapping({"name": "Example Ltd", "domains": ["example.com"]})
+        identity = build_organization_controlled_identity(
+            draft,
+            "NTH-000125",
+            authorization_method="google_oidc+dns_txt",
+            controlled_domain="example.com",
+            now=datetime(2026, 10, 2, 20, 0, 0, tzinfo=timezone.utc),
+            validity_days=7,
+        )
+        self.assertEqual(identity["claims"][0]["valid_until"], "2026-10-09T20:00:00Z")
+
+    def test_domain_control_validity_period_rejects_out_of_range_values(self):
+        draft = RegistrationDraft.from_mapping({"name": "Example Ltd", "domains": ["example.com"]})
+        for invalid_days in (0, -1, 366, True, 2.5):
+            with self.subTest(validity_days=invalid_days):
+                with self.assertRaises(EnrollmentValidationError):
+                    build_organization_controlled_identity(
+                        draft,
+                        "NTH-000126",
+                        authorization_method="google_oidc+dns_txt",
+                        controlled_domain="example.com",
+                        validity_days=invalid_days,
+                    )
+
+    def test_domain_control_identity_rejects_naive_datetime(self):
+        draft = RegistrationDraft.from_mapping({"name": "Example Ltd", "domains": ["example.com"]})
+        with self.assertRaises(EnrollmentValidationError):
+            build_organization_controlled_identity(
+                draft,
+                "NTH-000127",
+                authorization_method="google_oidc+dns_txt",
+                controlled_domain="example.com",
+                now=datetime(2026, 10, 2, 20, 0, 0),
+            )
 
     def test_wrong_domain_cannot_pass_apple_automatic_gate(self):
         principal = wallet_principal(
