@@ -89,6 +89,15 @@ Each claim exposes:
 
 The response must not collapse these fields into a universal trust score.
 
+Each claim also exposes a `validity` object derived from its explicit `valid_from` and `valid_until` fields:
+
+- `CURRENT`: the recorded validity window includes the evaluation time;
+- `EXPIRED`: the evaluation time is at or after the exclusive `valid_until` boundary;
+- `NOT_YET_VALID`: the evaluation time is before `valid_from`;
+- `NOT_TIME_BOUNDED`: no finite expiry window is recorded, so freshness cannot be inferred from dates alone.
+
+Date-bounded identity and portable-profile responses use `Cache-Control: no-store` because their temporal result can change without a record write. This time-window evaluation does **not** recheck DNS, domain control, or the truth of the underlying claim; those require a real verification procedure and new evidence.
+
 ### GET /v1/evidence/{evidence_id}
 
 Returns one Evidence record. Evidence is a record of what was considered; it is not itself a certificate of truth.
