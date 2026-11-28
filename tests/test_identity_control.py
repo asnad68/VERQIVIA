@@ -12,6 +12,7 @@ from src.nothing_identity_control import (
     normalize_domain,
     verify_google_workspace_principal,
     wallet_principal,
+    verify_domain_txt,
 )
 from src.nothing_enrollment import build_organization_controlled_identity
 
@@ -54,6 +55,58 @@ class IdentityControlTests(unittest.TestCase):
         self.assertEqual(challenge.record_name, "_nothing-challenge.apple.com")
         self.assertEqual(challenge.record_value, "NOTHING-DOMAIN-VERIFICATION=fixed-test-token-12345678901234567890")
         self.assertEqual(len(challenge.challenge_digest), 64)
+
+    def test_dns_txt_control_check_accepts_exact_challenge_value(self):
+        class Answer:
+            strings = [b"NOTHING-DOMAIN-VERIFICATION=fixed-challenge-token"]
+
+        class Resolver:
+            def __init__(self, answers=None, error=None):
+                self.answers = answers or []
+                self.error = error
+                self.calls = []
+
+            def resolve(self, name, rdtype="TXT", lifetime=5.0):
+                self.calls.append((name, rdtype, lifetime))
+                if self.error:
+                    raise self.error
+                return self.answers
+
+        challenge = build_domain_challenge(
+            "example.com",
+            challenge="fixed-challenge-token",
+        )
+        resolver = Resolver([Answer()])
+        self.assertTrue(verify_domain_txt(challenge, resolver))
+        self.assertEqual(
+            resolver.calls,
+            [("_nothing-challenge.example.com", "TXT", 5.0)],
+        )
+
+    def test_dns_txt_control_check_fails_closed_for_missing_or_wrong_record(self):
+        class Answer:
+            strings = [b"NOTHING-DOMAIN-VERIFICATION=wrong-token"]
+
+        class Resolver:
+            def resolve(self, name, rdtype="TXT", lifetime=5.0):
+                return [Answer()]
+
+        challenge = build_domain_challenge(
+            "example.com",
+            challenge="expected-challenge-token",
+        )
+        self.assertFalse(verify_domain_txt(challenge, Resolver()))
+
+    def test_dns_txt_control_check_fails_closed_on_resolver_error(self):
+        class Resolver:
+            def resolve(self, name, rdtype="TXT", lifetime=5.0):
+                raise TimeoutError("synthetic DNS timeout")
+
+        challenge = build_domain_challenge(
+            "example.com",
+            challenge="expected-challenge-token",
+        )
+        self.assertFalse(verify_domain_txt(challenge, Resolver()))
 
     def test_wallet_is_not_company_ownership_by_itself(self):
         principal = wallet_principal(
