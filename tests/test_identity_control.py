@@ -281,6 +281,41 @@ class IdentityControlTests(unittest.TestCase):
         self.assertIn("verqivia.example wants you to sign in", message)
         self.assertIn("Nonce: ABCDEFGH1234", message)
 
+    def test_siwe_message_is_expired_at_the_exact_expiration_time(self):
+        from datetime import datetime, timedelta, timezone
+        from eth_account import Account
+        from eth_account.messages import encode_defunct
+        from src.nothing_identity_control import verify_siwe_signature
+
+        account = Account.create()
+        issued = datetime(2026, 11, 28, 12, 0, 0, tzinfo=timezone.utc)
+        expires = issued + timedelta(minutes=5)
+        issued_text = issued.isoformat().replace("+00:00", "Z")
+        expires_text = expires.isoformat().replace("+00:00", "Z")
+        message = build_siwe_message(
+            domain="verqivia.example",
+            address=account.address,
+            uri="https://verqivia.example/",
+            chain_id=1,
+            nonce="ABCDEFGH1234",
+            issued_at=issued_text,
+            expiration_time=expires_text,
+        )
+        signature = Account.sign_message(
+            encode_defunct(text=message),
+            private_key=account.key,
+        ).signature.hex()
+        with self.assertRaises(IdentityControlError):
+            verify_siwe_signature(
+                message=message,
+                signature=signature,
+                expected_domain="verqivia.example",
+                expected_uri="https://verqivia.example/",
+                expected_chain_id=1,
+                expected_nonce="ABCDEFGH1234",
+                now=expires,
+            )
+
     def test_siwe_parser_rejects_duplicate_or_unknown_fields(self):
         import src.nothing_identity_control as module
         message = build_siwe_message(
