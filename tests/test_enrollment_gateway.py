@@ -142,6 +142,37 @@ class EnrollmentGatewayTests(unittest.TestCase):
                 draft,
             )
 
+    def test_registration_authorization_rejects_already_expired_challenge(self):
+        draft = RegistrationDraft.from_mapping({"name": "Example", "domains": ["example.com"]})
+        now = datetime.now(timezone.utc).replace(microsecond=0)
+        issued_at = now - timedelta(minutes=10)
+        checked_at = now - timedelta(minutes=9)
+        authorized_at = now - timedelta(minutes=8)
+        expires_at = now - timedelta(minutes=7)
+        challenge = {
+            "challenge_id": "google-expired",
+            "purpose": "google_oidc",
+            "authorization_status": "AUTHORIZED",
+            "registration_consumed_at": None,
+            "wallet_address": None,
+            "issued_at": issued_at.isoformat().replace("+00:00", "Z"),
+            "expires_at": expires_at.isoformat().replace("+00:00", "Z"),
+            "authorization": {
+                "registration_digest": draft.digest(),
+                "domain": "example.com",
+                "domain_control_checked_at": checked_at.isoformat().replace("+00:00", "Z"),
+                "domain_control_challenge_digest": "c" * 64,
+                "authorized_at": authorized_at.isoformat().replace("+00:00", "Z"),
+            },
+        }
+        with self.assertRaises(gateway.ConflictError):
+            gateway._registration_authorization(
+                FakeStore(challenge),
+                "google-expired",
+                "0x1111111111111111111111111111111111111111",
+                draft,
+            )
+
     def test_google_authorization_rejects_changed_registration(self):
         draft = RegistrationDraft.from_mapping(
             {"name": "Apple", "domains": ["apple.com"]}
