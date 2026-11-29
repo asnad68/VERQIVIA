@@ -26,6 +26,8 @@ The identity API and portable profile return a separate `validity` object. Its `
 
 A time-bounded response includes `evaluated_at`, `valid_from` and/or `valid_until`. The original verification status is not overwritten. Identity and portable-profile HTTP responses are marked `Cache-Control: no-store` when date-bounded claims are present, because the derived state can change without a record update.
 
+The Verify Web's record-level summary follows the same distinction: a record with only expired verified claims is labeled `VERIFICATION EXPIRED`; a record whose verified claims lack a bounded freshness window is labeled `FRESHNESS UNKNOWN`; and only a record with at least one time-bounded current verified claim is labeled `CURRENT CLAIMS`. The summary does not silently treat historical verification as current verification.
+
 ## What this does not do
 
 The timestamp evaluator itself only evaluates the recorded window; it does not query DNS at read time. The enrollment gateway now performs the signed DNS TXT challenge check during official organization registration and stores a separate Evidence record plus a Verification Event in the same atomic bundle. A `CURRENT` state still describes the recorded validity interval, not a DNS check performed at the moment a buyer opens the profile.
