@@ -8,6 +8,8 @@ Browser extension / registration page -> wallet connection -> server-created inv
 
 The gateway never asks for a seed phrase or private key and never trusts a browser-reported payment as proof.
 
+For official domain-controlled registration, a signed DNS TXT challenge must be valid both before and after the bounded DNS lookup. The successful check's UTC timestamp is recorded separately and is reused for the domain-control claim, evidence, and verification event; the later payment/registration completion time must not be substituted. The audit bundle stores the challenge token's SHA-256 digest, not the token itself.
+
 ## Production prerequisites
 
 The gateway must run beside the existing PostgreSQL-backed NOTHING services.
