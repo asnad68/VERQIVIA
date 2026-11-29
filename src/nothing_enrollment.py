@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
 
+from src.nothing_identity_control import IdentityControlError, normalize_domain
+
 NOTHING_ID_RE = re.compile(r"^NTH-[0-9]{6}$")
 CLM_ID_RE = re.compile(r"^CLM-[0-9]{6}$")
 EVM_ADDRESS_RE = re.compile(r"^0x[a-fA-F0-9]{40}$")
@@ -150,6 +152,19 @@ def _numeric_candidate(digest: str, offset: int = 0) -> str:
     return f"NTH-{number:06d}"
 
 
+def _validated_controlled_domain(draft: RegistrationDraft, value: str) -> str:
+    try:
+        domain = normalize_domain(value)
+        submitted_domains = {normalize_domain(item) for item in draft.domains}
+    except IdentityControlError as exc:
+        raise EnrollmentValidationError("invalid controlled organization domain") from exc
+    if domain not in submitted_domains:
+        raise EnrollmentValidationError(
+            "controlled organization domain must be included in the submitted registration domains"
+        )
+    return domain
+
+
 def build_organization_controlled_identity(
     draft: RegistrationDraft,
     nothing_id: str,
@@ -161,9 +176,7 @@ def build_organization_controlled_identity(
 ) -> dict:
     if not NOTHING_ID_RE.fullmatch(nothing_id):
         raise EnrollmentValidationError("invalid Nothing ID")
-    controlled_domain = controlled_domain.strip().lower().rstrip(".")
-    if not controlled_domain or "." not in controlled_domain:
-        raise EnrollmentValidationError("invalid controlled organization domain")
+    controlled_domain = _validated_controlled_domain(draft, controlled_domain)
     if isinstance(validity_days, bool) or not isinstance(validity_days, int):
         raise EnrollmentValidationError("validity_days must be an integer from 1 to 365")
     if not 1 <= validity_days <= 365:
@@ -255,6 +268,7 @@ def build_organization_controlled_bundle(
     controlled_domain: str,
     evidence_id: str,
     event_id: str,
+    domain_control_challenge_digest: str,
     now: datetime | None = None,
     validity_days: int = 30,
 ) -> dict:
@@ -263,12 +277,14 @@ def build_organization_controlled_bundle(
         raise EnrollmentValidationError("invalid evidence ID")
     if not VERIFICATION_EVENT_ID_RE.fullmatch(event_id):
         raise EnrollmentValidationError("invalid verification event ID")
+    if re.fullmatch(r"[a-f0-9]{64}", domain_control_challenge_digest) is None:
+        raise EnrollmentValidationError("domain_control_challenge_digest must be a lowercase SHA-256 digest")
     current = now or datetime.now(timezone.utc)
     if current.tzinfo is None or current.utcoffset() is None:
         raise EnrollmentValidationError("now must include a timezone")
     current = current.astimezone(timezone.utc).replace(microsecond=0)
     checked_at = current.isoformat().replace("+00:00", "Z")
-    domain = controlled_domain.strip().lower().rstrip(".")
+    domain = _validated_controlled_domain(draft, controlled_domain)
     identity = build_organization_controlled_identity(
         draft,
         nothing_id,
@@ -293,6 +309,7 @@ def build_organization_controlled_bundle(
         "integrity": {"method": "none"},
         "notes": (
             "A matching, unexpired VERQIVIA DNS TXT challenge was observed. "
+            f"SHA-256 challenge digest: {domain_control_challenge_digest}. "
             "This records domain control at check time; it does not establish "
             "legal ownership or guarantee ongoing control."
         ),
