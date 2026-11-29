@@ -336,7 +336,7 @@ def verify_siwe_signature(
     current = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     if issued_at > current:
         raise IdentityControlError("SIWE issued-at time is in the future")
-    if "Expiration Time" in fields and current > _parse_utc(fields["Expiration Time"]):
+    if "Expiration Time" in fields and current >= _parse_utc(fields["Expiration Time"]):
         raise IdentityControlError("SIWE message has expired")
     try:
         from eth_account import Account
