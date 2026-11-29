@@ -79,6 +79,23 @@ class EnrollmentGatewayTests(unittest.TestCase):
             self.assertFalse(gateway._verify_domain_control("example.com", expired.challenge))
             dns_check.assert_not_called()
 
+    def test_domain_control_timestamp_is_returned_for_the_dns_observation(self):
+        secret = "synthetic-test-secret-" + ("x" * 32)
+        challenge = issue_domain_challenge_token(
+            "example.com",
+            secret,
+            ttl_seconds=300,
+        )
+        with patch.object(gateway, "DOMAIN_CHALLENGE_SECRET", secret), \\
+             patch.object(gateway, "verify_domain_challenge_token", return_value=True) as token_check, \\
+             patch.object(gateway, "verify_domain_txt", return_value=True):
+            checked_at = gateway._verify_domain_control_at("example.com", challenge.challenge)
+        self.assertIsInstance(checked_at, datetime)
+        self.assertIsNotNone(checked_at.tzinfo)
+        self.assertEqual(checked_at.utcoffset(), timedelta(0))
+        self.assertEqual(checked_at.microsecond, 0)
+        self.assertEqual(token_check.call_count, 2)
+
     def test_domain_challenge_is_rechecked_after_dns_resolution(self):
         secret = "synthetic-test-secret-" + ("x" * 32)
         challenge = issue_domain_challenge_token(
