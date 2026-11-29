@@ -189,6 +189,55 @@ def _iso_z(value: datetime) -> str:
     return value.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
+def _parse_aware_utc(value: Any, field: str) -> datetime:
+    """Parse an offset-aware timestamp and normalize it to UTC."""
+    if not isinstance(value, str) or not value.strip():
+        raise ConflictError(f"{field} must be a timezone-aware timestamp")
+    normalized = value[:-1] + "+00:00" if value.endswith(("Z", "z")) else value
+    try:
+        parsed = datetime.fromisoformat(normalized)
+    except ValueError as exc:
+        raise ConflictError(f"{field} must be a valid timestamp") from exc
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise ConflictError(f"{field} must include a timezone offset")
+    return parsed.astimezone(timezone.utc)
+
+
+def _validated_domain_control_time(
+    challenge: dict[str, Any],
+    authorization: dict[str, Any],
+    *,
+    now: datetime | None = None,
+) -> datetime:
+    """Validate persisted DNS-check provenance and return its actual check time."""
+    issued_at = _parse_aware_utc(challenge.get("issued_at"), "authentication challenge issued_at")
+    expires_at = _parse_aware_utc(challenge.get("expires_at"), "authentication challenge expires_at")
+    checked_at = _parse_aware_utc(
+        authorization.get("domain_control_checked_at"),
+        "domain_control_checked_at",
+    )
+    authorized_at = _parse_aware_utc(
+        authorization.get("authorized_at"),
+        "authorized_at",
+    )
+    current = now or datetime.now(timezone.utc)
+    if current.tzinfo is None or current.utcoffset() is None:
+        raise ConflictError("current time must include a timezone offset")
+    current = current.astimezone(timezone.utc)
+
+    if not issued_at <= checked_at <= authorized_at <= expires_at:
+        raise ConflictError(
+            "domain verification and authorization timestamps are inconsistent or outside the challenge window"
+        )
+    if authorized_at > current + timedelta(seconds=2):
+        raise ConflictError("official authorization timestamp is in the future")
+
+    digest = authorization.get("domain_control_challenge_digest")
+    if not isinstance(digest, str) or re.fullmatch(r"[a-f0-9]{64}", digest) is None:
+        raise ConflictError("official authorization lacks a valid domain-control challenge digest")
+    return checked_at
+
+
 def _require_identity_control() -> None:
     if not IDENTITY_CONTROL_ENABLED:
         raise RuntimeError("identity-control registration is not activated on this deployment")
@@ -223,7 +272,12 @@ def _verify_domain_control(domain: str, token: str) -> bool:
     resolver = dns.resolver.Resolver(configure=True)
     resolver.timeout = 5.0
     resolver.lifetime = 5.0
-    return verify_domain_txt(challenge, resolver)
+    matched = verify_domain_txt(challenge, resolver)
+    if not matched:
+        return False
+    # DNS may take several seconds. Do not accept a challenge that expired
+    # while the resolver was running.
+    return verify_domain_challenge_token(token, domain, DOMAIN_CHALLENGE_SECRET)
 
 
 def _hash_identifier(value: str) -> str:
@@ -248,9 +302,10 @@ def _registration_authorization(
         raise ConflictError("official wallet authorization is bound to another wallet")
     if purpose not in {"wallet_siwe", "google_oidc"}:
         raise ConflictError("official registration authorization uses an unsupported method")
-    if datetime.fromisoformat(str(challenge["expires_at"]).replace("Z", "+00:00")) <= datetime.now(timezone.utc):
-        raise ConflictError("official registration authorization has expired")
     authorization = challenge.get("authorization") or {}
+    if not isinstance(authorization, dict):
+        raise ConflictError("official registration authorization data is invalid")
+    _validated_domain_control_time(challenge, authorization)
     if authorization.get("registration_digest") != registration.digest():
         raise ConflictError("official registration authorization does not match this registration")
     domain = normalize_domain(str(authorization.get("domain", "")))
@@ -329,7 +384,13 @@ def _public_identity(
                 controlled_domain=str(authorization["domain"]),
                 evidence_id=f"EVD-{suffix}",
                 event_id=f"VER-{suffix}",
-                now=datetime.now(timezone.utc).replace(microsecond=0),
+                domain_control_challenge_digest=str(
+                    authorization["domain_control_challenge_digest"]
+                ),
+                now=_parse_aware_utc(
+                    authorization["domain_control_checked_at"],
+                    "domain_control_checked_at",
+                ),
                 validity_days=DOMAIN_VERIFICATION_VALIDITY_DAYS,
             )
             identity = bundle["identities"][0]
@@ -723,6 +784,11 @@ class Handler(BaseHTTPRequestHandler):
                     expected_domain=requested_domain,
                 )
                 controlled = _verify_domain_control(requested_domain, domain_token)
+                domain_control_checked_at = (
+                    datetime.now(timezone.utc).replace(microsecond=0)
+                    if controlled
+                    else None
+                )
                 decision = evaluate_official_claim(
                     brand_name=registration.name,
                     requested_domain=requested_domain,
@@ -742,6 +808,11 @@ class Handler(BaseHTTPRequestHandler):
                     }})
                     return
 
+                if domain_control_checked_at is None:
+                    raise ConflictError("domain control was not confirmed")
+                authorized_at = datetime.now(timezone.utc).replace(microsecond=0)
+                if expires <= authorized_at:
+                    raise ConflictError("Google authentication challenge expired during domain verification")
                 authorization = {
                     "registration_digest": registration.digest(),
                     "brand_name": registration.name,
@@ -751,14 +822,18 @@ class Handler(BaseHTTPRequestHandler):
                     "principal_method": principal.method,
                     "principal_id_sha256": _hash_identifier(principal.subject),
                     "authorization_method": "google_oidc+dns_txt",
-                    "authorized_at": _iso_z(now),
+                    "domain_control_checked_at": _iso_z(domain_control_checked_at),
+                    "domain_control_challenge_digest": hashlib.sha256(
+                        domain_token.encode("utf-8")
+                    ).hexdigest(),
+                    "authorized_at": _iso_z(authorized_at),
                 }
                 saved = store.authorize_google_challenge(
                     challenge["challenge_id"],
                     nonce=str(challenge["nonce"]),
                     message_sha256=str(challenge["message_sha256"]),
                     authorization=authorization,
-                    now=_iso_z(now),
+                    now=_iso_z(authorized_at),
                     actor=ACTOR,
                 )
                 if not saved:
@@ -831,6 +906,11 @@ class Handler(BaseHTTPRequestHandler):
                     raise IdentityControlError("wallet signature does not match the challenged wallet")
 
                 controlled = _verify_domain_control(requested_domain, domain_token)
+                domain_control_checked_at = (
+                    datetime.now(timezone.utc).replace(microsecond=0)
+                    if controlled
+                    else None
+                )
                 decision = evaluate_official_claim(
                     brand_name=registration.name,
                     requested_domain=requested_domain,
@@ -847,15 +927,32 @@ class Handler(BaseHTTPRequestHandler):
                     "principal_method": principal.method,
                     "principal_id_sha256": _hash_identifier(principal.subject),
                     "authorization_method": "wallet_siwe+dns_txt",
-                    "authorized_at": _iso_z(now),
+                    "domain_control_checked_at": (
+                        _iso_z(domain_control_checked_at)
+                        if domain_control_checked_at is not None
+                        else None
+                    ),
+                    "domain_control_challenge_digest": hashlib.sha256(
+                        domain_token.encode("utf-8")
+                    ).hexdigest(),
+                    "authorized_at": _iso_z(
+                        datetime.now(timezone.utc).replace(microsecond=0)
+                    ),
                 }
                 if decision.allowed:
+                    authorized_at = _parse_aware_utc(
+                        authorization_payload["authorized_at"], "authorized_at"
+                    )
+                    if domain_control_checked_at is None:
+                        raise ConflictError("domain control was not confirmed")
+                    if expires <= authorized_at:
+                        raise ConflictError("wallet authentication challenge expired during domain verification")
                     saved = store.authorize_auth_challenge(
                         challenge_id,
                         nonce=str(challenge["nonce"]),
                         message_sha256=message_hash,
                         authorization=authorization_payload,
-                        now=_iso_z(now),
+                        now=_iso_z(authorized_at),
                         actor=ACTOR,
                     )
                     if not saved:
