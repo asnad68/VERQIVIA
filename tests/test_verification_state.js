@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { deriveRecordState } = require("../site/assets/verification-state.js");
+const { deriveRecordState, deriveClaimStatusBadge } = require("../site/assets/verification-state.js");
 
 const verifiedClaim = (validityState, status = "SOURCE-VERIFIED") => ({
   status: "SELF-CLAIMED",
@@ -54,5 +54,26 @@ test("self-claimed records are not presented as verified", () => {
   assert.deepEqual(
     deriveRecordState([{ status: "SELF-CLAIMED" }], "NOT_REVOKED"),
     { label: "CLAIMS RECORDED", className: "status-neutral" }
+  );
+});
+
+test("expired verified claim badge is not green", () => {
+  assert.deepEqual(
+    deriveClaimStatusBadge("SOURCE-VERIFIED", "EXPIRED"),
+    { label: "SOURCE-VERIFIED", className: "status-bad" }
+  );
+});
+
+test("verified claim without a time-bounded freshness window is a warning", () => {
+  assert.deepEqual(
+    deriveClaimStatusBadge("SOURCE-VERIFIED", "NOT_TIME_BOUNDED"),
+    { label: "SOURCE-VERIFIED", className: "status-warn" }
+  );
+});
+
+test("verified claim within its validity window retains a positive badge", () => {
+  assert.deepEqual(
+    deriveClaimStatusBadge("SOURCE-VERIFIED", "CURRENT"),
+    { label: "SOURCE-VERIFIED", className: "status-ok" }
   );
 });
