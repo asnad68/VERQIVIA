@@ -482,29 +482,14 @@
       (identity.subject?.type || "unknown type").replaceAll("_", " ");
 
     const claims = identity.claims || [];
-    const claimStatuses = claims.map((claim) => {
-      const current = claim.current_verification;
-      return current?.status || claim.status;
-    });
-
-    const currentRecordState =
-      identity.revocation?.status === "REVOKED"
-        ? "REVOKED"
-        : claimStatuses.some(
-            (status) => status === "VERIFIED" || status === "SOURCE-VERIFIED"
-          )
-          ? "CLAIMS PRESENT"
-          : "CLAIMS RECORDED";
+    const summary = window.VERQIVIA_VERIFICATION_STATE.deriveRecordState(
+      claims,
+      identity.revocation?.status
+    );
 
     const stateEl = $("#record-state");
-    stateEl.textContent = currentRecordState;
-    stateEl.className =
-      "status " +
-      (currentRecordState === "REVOKED"
-        ? "status-bad"
-        : currentRecordState === "CLAIMS PRESENT"
-          ? "status-ok"
-          : "status-neutral");
+    stateEl.textContent = summary.label;
+    stateEl.className = "status " + summary.className;
 
     const badge = $("#data-mode");
     badge.textContent =
@@ -551,6 +536,10 @@
         const evidenceIds = event?.evidence || event?.evidence_ids || [];
         const validity = claim.validity || { state: "NOT_TIME_BOUNDED" };
         const validityState = validity.state || "NOT_TIME_BOUNDED";
+        const claimBadge = window.VERQIVIA_VERIFICATION_STATE.deriveClaimStatusBadge(
+          currentStatus,
+          validityState
+        );
         const validUntil = validity.valid_until
           ? `<span>Valid until: ${escapeHtml(formatDate(validity.valid_until))}</span>`
           : "";
@@ -561,10 +550,8 @@
               <span class="claim-id">${escapeHtml(
                 claim.claim_id || claim.id
               )}</span>
-              <span class="status ${statusClass(
-                currentStatus
-              )}">${escapeHtml(
-                currentStatus
+              <span class="status ${claimBadge.className}">${escapeHtml(
+                claimBadge.label
               )}</span>
             </div>
             <p class="claim-statement">${escapeHtml(
