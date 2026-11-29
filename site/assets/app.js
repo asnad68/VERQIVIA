@@ -482,29 +482,14 @@
       (identity.subject?.type || "unknown type").replaceAll("_", " ");
 
     const claims = identity.claims || [];
-    const claimStatuses = claims.map((claim) => {
-      const current = claim.current_verification;
-      return current?.status || claim.status;
-    });
-
-    const currentRecordState =
-      identity.revocation?.status === "REVOKED"
-        ? "REVOKED"
-        : claimStatuses.some(
-            (status) => status === "VERIFIED" || status === "SOURCE-VERIFIED"
-          )
-          ? "CLAIMS PRESENT"
-          : "CLAIMS RECORDED";
+    const summary = window.VERQIVIA_VERIFICATION_STATE.deriveRecordState(
+      claims,
+      identity.revocation?.status
+    );
 
     const stateEl = $("#record-state");
-    stateEl.textContent = currentRecordState;
-    stateEl.className =
-      "status " +
-      (currentRecordState === "REVOKED"
-        ? "status-bad"
-        : currentRecordState === "CLAIMS PRESENT"
-          ? "status-ok"
-          : "status-neutral");
+    stateEl.textContent = summary.label;
+    stateEl.className = "status " + summary.className;
 
     const badge = $("#data-mode");
     badge.textContent =
