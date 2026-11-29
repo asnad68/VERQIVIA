@@ -61,8 +61,19 @@ class VerifyWebAssetTests(unittest.TestCase):
         html = (ROOT / "site/verify.html").read_text(encoding="utf-8")
         app_js = (ROOT / "site/assets/app.js").read_text(encoding="utf-8")
 
-        for asset in ("assets/styles.css", "config.js", "assets/app.js?v="):
+        for asset in (
+            "assets/styles.css",
+            "config.js",
+            "assets/verification-state.js?v=",
+            "assets/app.js?v=",
+        ):
             self.assertIn(asset, html)
+        self.assertLess(
+            html.index("assets/verification-state.js"),
+            html.index("assets/app.js"),
+            "the verification-state helper must load before app.js",
+        )
+        self.assertIn("window.VERQIVIA_VERIFICATION_STATE.deriveRecordState", app_js)
 
         for asset in (
             "data/demo-bundle.json",
@@ -74,6 +85,7 @@ class VerifyWebAssetTests(unittest.TestCase):
         for relative_path in (
             "site/assets/styles.css",
             "site/config.js",
+            "site/assets/verification-state.js",
             "site/assets/app.js",
             "site/data/demo-bundle.json",
             "site/data/demo-proof.json",
