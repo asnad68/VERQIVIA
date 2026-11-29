@@ -69,6 +69,7 @@ class EnrollmentTests(unittest.TestCase):
             controlled_domain="example.com",
             evidence_id="EVD-000123",
             event_id="VER-000123",
+            domain_control_challenge_digest="cd" * 32,
             now=checked_at,
             validity_days=30,
         )
