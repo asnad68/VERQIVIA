@@ -30,23 +30,32 @@
     const validityState = (claim) =>
       claim?.validity?.state || "NOT_TIME_BOUNDED";
 
-    if (verifiedClaims.some((claim) => validityState(claim) === "CURRENT")) {
+    if (verifiedClaims.length === 0) {
+      return { label: "CLAIMS RECORDED", className: "status-neutral" };
+    }
+
+    const states = verifiedClaims.map(validityState);
+    if (states.includes("CURRENT")) {
       return { label: "CURRENT CLAIMS", className: "status-ok" };
     }
 
-    if (verifiedClaims.some((claim) => validityState(claim) === "EXPIRED")) {
+    if (states.every((state) => state === "EXPIRED")) {
       return { label: "VERIFICATION EXPIRED", className: "status-bad" };
     }
 
-    if (verifiedClaims.some((claim) => validityState(claim) === "NOT_YET_VALID")) {
+    if (states.every((state) => state === "NOT_YET_VALID")) {
       return { label: "NOT YET VALID", className: "status-warn" };
     }
 
-    if (verifiedClaims.some((claim) => validityState(claim) === "NOT_TIME_BOUNDED")) {
+    if (states.some((state) => state === "NOT_TIME_BOUNDED")) {
       return { label: "FRESHNESS UNKNOWN", className: "status-warn" };
     }
 
-    return { label: "CLAIMS RECORDED", className: "status-neutral" };
+    if (states.every((state) => state === "EXPIRED" || state === "NOT_YET_VALID")) {
+      return { label: "NO CURRENT VALID CLAIMS", className: "status-bad" };
+    }
+
+    return { label: "FRESHNESS UNKNOWN", className: "status-warn" };
   }
 
   return Object.freeze({ deriveRecordState });
