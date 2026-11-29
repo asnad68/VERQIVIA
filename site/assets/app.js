@@ -536,6 +536,10 @@
         const evidenceIds = event?.evidence || event?.evidence_ids || [];
         const validity = claim.validity || { state: "NOT_TIME_BOUNDED" };
         const validityState = validity.state || "NOT_TIME_BOUNDED";
+        const claimBadge = window.VERQIVIA_VERIFICATION_STATE.deriveClaimStatusBadge(
+          currentStatus,
+          validityState
+        );
         const validUntil = validity.valid_until
           ? `<span>Valid until: ${escapeHtml(formatDate(validity.valid_until))}</span>`
           : "";
@@ -546,10 +550,8 @@
               <span class="claim-id">${escapeHtml(
                 claim.claim_id || claim.id
               )}</span>
-              <span class="status ${statusClass(
-                currentStatus
-              )}">${escapeHtml(
-                currentStatus
+              <span class="status ${claimBadge.className}">${escapeHtml(
+                claimBadge.label
               )}</span>
             </div>
             <p class="claim-statement">${escapeHtml(
