@@ -2,9 +2,13 @@ import http.client
 import json
 import threading
 import unittest
+import tempfile
+import shutil
+from pathlib import Path
 from unittest.mock import patch
 
 from src.nothing_api import AuthConfigurationError, build_server
+from src.nothing_store import FilesystemNothingStore
 
 
 class ReferenceApiHttpTests(unittest.TestCase):
@@ -67,6 +71,81 @@ class ReferenceApiHttpTests(unittest.TestCase):
         self.assertTrue(
             payload["data"]["cryptographic_proofs"][0]["verification"]["valid"]
         )
+
+    def test_time_bounded_identity_and_profile_responses_are_not_cached(self) -> None:
+        repository_root = Path(__file__).resolve().parents[1]
+
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            data_root = Path(temporary_directory)
+            examples_root = data_root / "examples"
+            examples_root.mkdir()
+            for filename in ("EVD-000001.json", "VER-000001.json"):
+                shutil.copy2(repository_root / "examples" / filename, examples_root / filename)
+
+            identity = json.loads(
+                (repository_root / "examples" / "NTH-000001.json").read_text(encoding="utf-8")
+            )
+            identity["claims"][0]["valid_from"] = "2026-01-01T00:00:00Z"
+            identity["claims"][0]["valid_until"] = "2099-01-01T00:00:00Z"
+            (examples_root / "NTH-000001.json").write_text(
+                json.dumps(identity, ensure_ascii=False, sort_keys=True),
+                encoding="utf-8",
+            )
+
+            procedures_root = data_root / "procedures"
+            procedures_root.mkdir()
+            shutil.copy2(
+                repository_root / "procedures" / "registry.json",
+                procedures_root / "registry.json",
+            )
+
+            store = FilesystemNothingStore(data_root)
+            server = build_server("127.0.0.1", 0, store=store)
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+
+            def request(path: str, headers: dict[str, str] | None = None):
+                connection = http.client.HTTPConnection(*server.server_address, timeout=5)
+                try:
+                    connection.request("GET", path, headers=headers or {})
+                    response = connection.getresponse()
+                    return response, response.read()
+                finally:
+                    connection.close()
+
+            try:
+                identity_response, identity_body = request("/v1/identity/NTH-000001")
+                self.assertEqual(identity_response.status, 200)
+                self.assertEqual(identity_response.getheader("Cache-Control"), "no-store")
+                identity_etag = identity_response.getheader("ETag")
+                self.assertTrue(identity_etag)
+                self.assertEqual(
+                    json.loads(identity_body)["data"]["claims"][0]["validity"]["state"],
+                    "CURRENT",
+                )
+
+                conditional_response, conditional_body = request(
+                    "/v1/identity/NTH-000001",
+                    {"If-None-Match": identity_etag},
+                )
+                self.assertEqual(conditional_response.status, 304)
+                self.assertEqual(conditional_response.getheader("Cache-Control"), "no-store")
+                self.assertEqual(conditional_body, b"")
+
+                profile_response, profile_body = request(
+                    "/v1/identity/NTH-000001/profile"
+                )
+                self.assertEqual(profile_response.status, 200)
+                self.assertEqual(profile_response.getheader("Cache-Control"), "no-store")
+                self.assertEqual(
+                    json.loads(profile_body)["data"]["claims"][0]["validity"]["state"],
+                    "CURRENT",
+                )
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=5)
+                store.close()
 
     def test_identity_invalid_id_returns_problem_json(self) -> None:
         response, body = self.request("/v1/identity/not-an-id")
