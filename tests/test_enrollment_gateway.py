@@ -26,17 +26,24 @@ class EnrollmentGatewayTests(unittest.TestCase):
                 "domains": ["apple.com"],
             }
         )
+        checked_at = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(seconds=10)
+        authorized_at = checked_at + timedelta(seconds=1)
+        issued_at = checked_at - timedelta(seconds=5)
         challenge = {
             "challenge_id": "google-1",
             "purpose": "google_oidc",
             "authorization_status": "AUTHORIZED",
             "registration_consumed_at": None,
             "wallet_address": None,
+            "issued_at": issued_at.isoformat().replace("+00:00", "Z"),
             "expires_at": "2999-01-01T00:00:00+00:00",
             "authorization": {
                 "registration_digest": draft.digest(),
                 "domain": "apple.com",
                 "authorization_method": "google_oidc+dns_txt",
+                "domain_control_checked_at": checked_at.isoformat().replace("+00:00", "Z"),
+                "domain_control_challenge_digest": "a" * 64,
+                "authorized_at": authorized_at.isoformat().replace("+00:00", "Z"),
             },
         }
         authorization = gateway._registration_authorization(
@@ -72,6 +79,20 @@ class EnrollmentGatewayTests(unittest.TestCase):
             self.assertFalse(gateway._verify_domain_control("example.com", expired.challenge))
             dns_check.assert_not_called()
 
+    def test_domain_challenge_is_rechecked_after_dns_resolution(self):
+        secret = "synthetic-test-secret-" + ("x" * 32)
+        challenge = issue_domain_challenge_token(
+            "example.com",
+            secret,
+            ttl_seconds=300,
+        )
+        with patch.object(gateway, "DOMAIN_CHALLENGE_SECRET", secret), \\
+             patch.object(gateway, "verify_domain_challenge_token", side_effect=[True, False]) as token_check, \\
+             patch.object(gateway, "verify_domain_txt", return_value=True) as dns_check:
+            self.assertFalse(gateway._verify_domain_control("example.com", challenge.challenge))
+        self.assertEqual(token_check.call_count, 2)
+        dns_check.assert_called_once()
+
     def test_domain_control_rejects_challenge_for_another_domain_before_dns(self):
         secret = "synthetic-test-secret-" + ("x" * 32)
         challenge = issue_domain_challenge_token(
@@ -95,6 +116,32 @@ class EnrollmentGatewayTests(unittest.TestCase):
         with self.assertRaises(gateway.EnrollmentValidationError):
             gateway._safe_json(body)
 
+    def test_registration_authorization_rejects_missing_dns_audit_timestamp(self):
+        draft = RegistrationDraft.from_mapping({"name": "Example", "domains": ["example.com"]})
+        now = datetime.now(timezone.utc).replace(microsecond=0)
+        challenge = {
+            "challenge_id": "google-missing-audit",
+            "purpose": "google_oidc",
+            "authorization_status": "AUTHORIZED",
+            "registration_consumed_at": None,
+            "wallet_address": None,
+            "issued_at": (now - timedelta(seconds=30)).isoformat().replace("+00:00", "Z"),
+            "expires_at": (now + timedelta(minutes=5)).isoformat().replace("+00:00", "Z"),
+            "authorization": {
+                "registration_digest": draft.digest(),
+                "domain": "example.com",
+                "authorized_at": now.isoformat().replace("+00:00", "Z"),
+                "domain_control_challenge_digest": "b" * 64,
+            },
+        }
+        with self.assertRaises(gateway.ConflictError):
+            gateway._registration_authorization(
+                FakeStore(challenge),
+                "google-missing-audit",
+                "0x1111111111111111111111111111111111111111",
+                draft,
+            )
+
     def test_google_authorization_rejects_changed_registration(self):
         draft = RegistrationDraft.from_mapping(
             {"name": "Apple", "domains": ["apple.com"]}
@@ -102,16 +149,24 @@ class EnrollmentGatewayTests(unittest.TestCase):
         changed = RegistrationDraft.from_mapping(
             {"name": "Apple", "domains": ["example.com"]}
         )
+        checked_at = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(seconds=10)
+        authorized_at = checked_at + timedelta(seconds=1)
+        issued_at = checked_at - timedelta(seconds=5)
         challenge = {
             "challenge_id": "google-2",
             "purpose": "google_oidc",
             "authorization_status": "AUTHORIZED",
             "registration_consumed_at": None,
             "wallet_address": None,
+            "issued_at": issued_at.isoformat().replace("+00:00", "Z"),
             "expires_at": "2999-01-01T00:00:00+00:00",
             "authorization": {
                 "registration_digest": draft.digest(),
                 "domain": "apple.com",
+                "authorization_method": "google_oidc+dns_txt",
+                "domain_control_checked_at": checked_at.isoformat().replace("+00:00", "Z"),
+                "domain_control_challenge_digest": "a" * 64,
+                "authorized_at": authorized_at.isoformat().replace("+00:00", "Z"),
             },
         }
         with self.assertRaises(Exception):
