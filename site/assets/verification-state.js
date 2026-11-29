@@ -58,5 +58,25 @@
     return { label: "FRESHNESS UNKNOWN", className: "status-warn" };
   }
 
-  return Object.freeze({ deriveRecordState });
+  function deriveClaimStatusBadge(status, validityState) {
+    if (VERIFIED_STATUSES.has(status)) {
+      if (validityState === "EXPIRED") {
+        return { label: status, className: "status-bad" };
+      }
+      if (validityState !== "CURRENT") {
+        return { label: status, className: "status-warn" };
+      }
+      return { label: status, className: "status-ok" };
+    }
+
+    if (status === "SELF-CLAIMED" || status === "INCONCLUSIVE") {
+      return { label: status, className: "status-warn" };
+    }
+    if (status === "REVOKED" || status === "NOT-VERIFIED") {
+      return { label: status, className: "status-bad" };
+    }
+    return { label: status || "UNKNOWN", className: "status-neutral" };
+  }
+
+  return Object.freeze({ deriveRecordState, deriveClaimStatusBadge });
 });
