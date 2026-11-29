@@ -15,6 +15,8 @@ New organization-controlled identities now receive a finite validity window on t
 
 For new official organization registrations, the enrollment gateway now stores the domain-control claim together with a separate `domain_control` Evidence record and a `NOTHING-DOMAIN-CONTROL-CHECK@0.1` Verification Event, as one atomic ingestion bundle. The event records the exact scope and the evidence reference; the separate validity window expires on its own. The claim's `SOURCE-VERIFIED` label means only that the defined DNS challenge procedure passed at that time, not that the company has broad legal certification.
 
+The DNS observation timestamp is captured after the TXT lookup completes and is carried into the claim, evidence, and verification event. Registration completion/payment time is not substituted for the earlier DNS-check time. The authorization stores only a SHA-256 digest of the signed challenge token, not the token itself. The gateway validates the challenge both before and after DNS resolution so a challenge that expires during a slow lookup is not accepted.
+
 The identity API and portable profile return a separate `validity` object. Its `state` is:
 
 - `CURRENT` — the timestamp is within a recorded window with a finite end;
