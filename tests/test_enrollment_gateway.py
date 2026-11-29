@@ -86,8 +86,8 @@ class EnrollmentGatewayTests(unittest.TestCase):
             secret,
             ttl_seconds=300,
         )
-        with patch.object(gateway, "DOMAIN_CHALLENGE_SECRET", secret), \\
-             patch.object(gateway, "verify_domain_challenge_token", return_value=True) as token_check, \\
+        with patch.object(gateway, "DOMAIN_CHALLENGE_SECRET", secret), \
+             patch.object(gateway, "verify_domain_challenge_token", return_value=True) as token_check, \
              patch.object(gateway, "verify_domain_txt", return_value=True):
             checked_at = gateway._verify_domain_control_at("example.com", challenge.challenge)
         self.assertIsInstance(checked_at, datetime)
