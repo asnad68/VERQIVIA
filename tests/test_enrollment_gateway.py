@@ -86,8 +86,8 @@ class EnrollmentGatewayTests(unittest.TestCase):
             secret,
             ttl_seconds=300,
         )
-        with patch.object(gateway, "DOMAIN_CHALLENGE_SECRET", secret), \\
-             patch.object(gateway, "verify_domain_challenge_token", side_effect=[True, False]) as token_check, \\
+        with patch.object(gateway, "DOMAIN_CHALLENGE_SECRET", secret), \
+             patch.object(gateway, "verify_domain_challenge_token", side_effect=[True, False]) as token_check, \
              patch.object(gateway, "verify_domain_txt", return_value=True) as dns_check:
             self.assertFalse(gateway._verify_domain_control("example.com", challenge.challenge))
         self.assertEqual(token_check.call_count, 2)
