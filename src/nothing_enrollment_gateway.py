@@ -225,6 +225,8 @@ def _validated_domain_control_time(
         raise ConflictError("current time must include a timezone offset")
     current = current.astimezone(timezone.utc)
 
+    if expires_at <= current:
+        raise ConflictError("official registration authorization has expired")
     if not issued_at <= checked_at <= authorized_at <= expires_at:
         raise ConflictError(
             "domain verification and authorization timestamps are inconsistent or outside the challenge window"
