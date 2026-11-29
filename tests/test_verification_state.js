@@ -1,0 +1,58 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { deriveRecordState } = require("../site/assets/verification-state.js");
+
+const verifiedClaim = (validityState, status = "SOURCE-VERIFIED") => ({
+  status: "SELF-CLAIMED",
+  current_verification: { status },
+  validity: { state: validityState }
+});
+
+test("revocation takes precedence over claim freshness", () => {
+  assert.deepEqual(
+    deriveRecordState([verifiedClaim("CURRENT")], "REVOKED"),
+    { label: "REVOKED", className: "status-bad" }
+  );
+});
+
+test("a verified claim with a current validity window is summarized as current", () => {
+  assert.deepEqual(
+    deriveRecordState([verifiedClaim("CURRENT")], "NOT_REVOKED"),
+    { label: "CURRENT CLAIMS", className: "status-ok" }
+  );
+});
+
+test("only expired verified claims produce an expired record summary", () => {
+  assert.deepEqual(
+    deriveRecordState([verifiedClaim("EXPIRED"), verifiedClaim("EXPIRED")], "NOT_REVOKED"),
+    { label: "VERIFICATION EXPIRED", className: "status-bad" }
+  );
+});
+
+test("unbounded verified claims prevent a false all-expired summary", () => {
+  assert.deepEqual(
+    deriveRecordState([verifiedClaim("EXPIRED"), { status: "SOURCE-VERIFIED" }], "NOT_REVOKED"),
+    { label: "FRESHNESS UNKNOWN", className: "status-warn" }
+  );
+});
+
+test("mixed expired and future claims are not summarized as current", () => {
+  assert.deepEqual(
+    deriveRecordState([verifiedClaim("EXPIRED"), verifiedClaim("NOT_YET_VALID")], "NOT_REVOKED"),
+    { label: "NO CURRENT VALID CLAIMS", className: "status-bad" }
+  );
+});
+
+test("only future verified claims show that validity has not started", () => {
+  assert.deepEqual(
+    deriveRecordState([verifiedClaim("NOT_YET_VALID")], "NOT_REVOKED"),
+    { label: "NOT YET VALID", className: "status-warn" }
+  );
+});
+
+test("self-claimed records are not presented as verified", () => {
+  assert.deepEqual(
+    deriveRecordState([{ status: "SELF-CLAIMED" }], "NOT_REVOKED"),
+    { label: "CLAIMS RECORDED", className: "status-neutral" }
+  );
+});
