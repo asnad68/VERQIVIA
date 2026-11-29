@@ -262,11 +262,12 @@ def _expected_public_origin() -> tuple[str, str]:
     return origin, domain_from_url(origin)
 
 
-def _verify_domain_control(domain: str, token: str) -> bool:
+def _verify_domain_control_at(domain: str, token: str) -> datetime | None:
+    """Return the UTC DNS-observation timestamp only when the signed challenge is valid."""
     if len(DOMAIN_CHALLENGE_SECRET) < 32:
         raise RuntimeError("domain verification is not configured")
     if not verify_domain_challenge_token(token, domain, DOMAIN_CHALLENGE_SECRET):
-        return False
+        return None
     challenge = build_domain_challenge(domain, challenge=token)
     try:
         import dns.resolver
@@ -277,10 +278,25 @@ def _verify_domain_control(domain: str, token: str) -> bool:
     resolver.lifetime = 5.0
     matched = verify_domain_txt(challenge, resolver)
     if not matched:
-        return False
-    # DNS may take several seconds. Do not accept a challenge that expired
-    # while the resolver was running.
-    return verify_domain_challenge_token(token, domain, DOMAIN_CHALLENGE_SECRET)
+        return None
+
+    # Capture the observation time after DNS responds, then validate the signed
+    # token against that exact instant. This avoids assigning a later time
+    # after a scheduling delay or after the token has expired.
+    checked_at = datetime.now(timezone.utc)
+    if not verify_domain_challenge_token(
+        token,
+        domain,
+        DOMAIN_CHALLENGE_SECRET,
+        now=checked_at,
+    ):
+        return None
+    return checked_at.astimezone(timezone.utc).replace(microsecond=0)
+
+
+def _verify_domain_control(domain: str, token: str) -> bool:
+    """Compatibility wrapper for callers that need only a boolean DNS result."""
+    return _verify_domain_control_at(domain, token) is not None
 
 
 def _hash_identifier(value: str) -> str:
@@ -786,12 +802,11 @@ class Handler(BaseHTTPRequestHandler):
                     hosted_domain=claims.get("hosted_domain"),
                     expected_domain=requested_domain,
                 )
-                controlled = _verify_domain_control(requested_domain, domain_token)
-                domain_control_checked_at = (
-                    datetime.now(timezone.utc).replace(microsecond=0)
-                    if controlled
-                    else None
+                domain_control_checked_at = _verify_domain_control_at(
+                    requested_domain,
+                    domain_token,
                 )
+                controlled = domain_control_checked_at is not None
                 decision = evaluate_official_claim(
                     brand_name=registration.name,
                     requested_domain=requested_domain,
@@ -908,12 +923,11 @@ class Handler(BaseHTTPRequestHandler):
                 if str(principal.wallet_address or "").lower() != str(challenge["wallet_address"] or "").lower():
                     raise IdentityControlError("wallet signature does not match the challenged wallet")
 
-                controlled = _verify_domain_control(requested_domain, domain_token)
-                domain_control_checked_at = (
-                    datetime.now(timezone.utc).replace(microsecond=0)
-                    if controlled
-                    else None
+                domain_control_checked_at = _verify_domain_control_at(
+                    requested_domain,
+                    domain_token,
                 )
+                controlled = domain_control_checked_at is not None
                 decision = evaluate_official_claim(
                     brand_name=registration.name,
                     requested_domain=requested_domain,
