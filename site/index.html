@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'">
-  <meta name="description" content="VERQIVIA — transparent business identity and verification infrastructure for humans and machines.">
-  <meta property="og:title" content="VERQIVIA — Business Identity & Verification">
-  <meta property="og:description" content="Inspect identity, claims, evidence and verification procedures instead of relying on a single trust score.">
+  <meta name="description" content="VERQIVIA is an experimental, evidence-linked verification layer for selected business identity claims and brand relationships.">
+  <meta property="og:title" content="VERQIVIA — Business Identity Verification">
+  <meta property="og:description" content="Inspect selected business identity claims, their evidence, scope, freshness, expiry and revocation — for people and software.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://asnad68.github.io/VERQIVIA/">
-  <title>VERQIVIA — Business Identity & Verification</title>
+  <title>VERQIVIA — Business Identity Verification</title>
   <link rel="stylesheet" href="./assets/styles.css">
 </head>
 <body>
@@ -17,7 +17,7 @@
     <a class="brand" href="./">◇ VERQIVIA</a>
     <nav aria-label="Primary">
       <a href="./verify.html">Verify</a>
-      <a href="./register.html">Register</a>
+      <a href="./register.html">Pilot intake</a>
       <a href="./portal.html">Portal</a>
       <a href="./pilot.html">Pilot</a>
       <a href="./commercial.html">Commercial</a>
@@ -31,59 +31,59 @@
   <main>
     <section class="hero shell">
       <div class="eyebrow">BUSINESS IDENTITY &amp; VERIFICATION INFRASTRUCTURE</div>
-      <h1>One identity.<br>Many proofs.<br>Verify anywhere.</h1>
-      <p class="lead">VERQIVIA is a portable verification layer for organizations, brands, domains and business relationships — designed for people and software.</p>
+      <h1>One identity.<br>Many proofs.<br>Inspect with context.</h1>
+      <p class="lead">VERQIVIA is an experimental, portable verification layer for selected business identity claims and brand relationships. It is designed to make evidence, scope, freshness, expiry and revocation easier for people and software to inspect.</p>
       <div class="input-row hero-action-row--narrow">
-        <a class="button" href="./verify.html?id=NTH-000001">See the demo</a>
-        <a class="button secondary" href="./register.html">Register an identity →</a>
+        <a class="button" href="./verify.html?id=NTH-000001">Explore the demo</a>
+        <a class="button secondary" href="./register.html">Prepare a pilot draft →</a>
       </div>
       <form class="verify-form" action="./verify.html" method="get">
-        <label for="nothing-id">VERQIVIA ID</label>
+        <label for="nothing-id">VERQIVIA demo ID</label>
         <div class="input-row">
           <input id="nothing-id" name="id" value="NTH-000001" pattern="NTH-[0-9]{6}" autocomplete="off" spellcheck="false" aria-describedby="demo-note">
-          <button type="submit">Verify</button>
+          <button type="submit">Inspect record</button>
         </div>
-        <p id="demo-note" class="note">The public prototype currently contains synthetic demo data only.</p>
+        <p id="demo-note" class="note">This public site displays synthetic demo data. It does not certify a real company or issue official identity records.</p>
       </form>
     </section>
     <section class="demo shell">
       <div class="demo-panel">
-        <div><div class="eyebrow">EARLY COMMERCIAL</div><h2>Turn one verification problem into a usable workflow.</h2><p>Start with a controlled pilot covering one organization, selected claims and defined evidence. Then evaluate whether VERQIVIA should become part of your procurement, marketplace, software or AI workflow.</p></div>
-        <a class="button secondary" href="./commercial.html">View commercial offering →</a>
+        <div><div class="eyebrow">CONTROLLED PILOT</div><h2>Start with one verifiable business workflow.</h2><p>Explore a limited pilot around one organization, selected claims and agreed evidence. A live API, authenticated submissions and production issuance are not yet enabled. The purpose of a pilot is to test real value and operational requirements before broader deployment.</p></div>
+        <a class="button secondary" href="./commercial.html">Explore a pilot concept →</a>
       </div>
     </section>
     <section class="feature-grid shell" aria-label="VERQIVIA model">
-      <article class="feature"><span class="feature-number">01</span><h2>Identity</h2><p>A stable project-level reference such as <code>NTH-000001</code>.</p></article>
+      <article class="feature"><span class="feature-number">01</span><h2>Identity</h2><p>A stable project-level reference such as <code>NTH-000001</code> — not a government or trademark registration number.</p></article>
       <article class="feature"><span class="feature-number">02</span><h2>Evidence</h2><p>What source or material was considered, when it was collected, and its integrity information.</p></article>
       <article class="feature"><span class="feature-number">03</span><h2>Verification</h2><p>Which claim was evaluated, using which procedure, with what result and scope.</p></article>
-      <article class="feature"><span class="feature-number">04</span><h2>Lifecycle</h2><p>Historical events remain visible when a later event supersedes an earlier one.</p></article>
+      <article class="feature"><span class="feature-number">04</span><h2>Lifecycle</h2><p>Historical events remain visible when a later event supersedes an earlier one, including expiry and revocation where supported.</p></article>
     </section>
     <section class="principles shell">
-      <div><div class="eyebrow">DESIGN PRINCIPLE</div><h2>Collect less. Prove more.</h2></div>
-      <p>A valid record is not automatically a truthful record. The prototype deliberately exposes the chain behind a result and avoids a universal trust score.</p>
+      <div><div class="eyebrow">DESIGN PRINCIPLE</div><h2>Collect less. Show the evidence.</h2></div>
+      <p>A valid record is not automatically a truthful record. The prototype exposes the chain behind a result and avoids a universal trust score. A verification result is limited to the claim, evidence, method and time shown.</p>
     </section>
-    <section class="feature-grid shell" aria-label="VERQIVIA use cases">
-      <article class="feature"><span class="feature-number">A</span><h2>Companies</h2><p>Publish a canonical business identity and selected claims without turning VERQIVIA into a trademark office.</p></article>
-      <article class="feature"><span class="feature-number">B</span><h2>Procurement</h2><p>Inspect supplier claims, evidence and verification scope before relying on a business relationship.</p></article>
-      <article class="feature"><span class="feature-number">C</span><h2>Software</h2><p>Resolve the same identity through a machine-readable profile and API instead of screen-scraping.</p></article>
-      <article class="feature"><span class="feature-number">D</span><h2>AI Agents</h2><p>Give business-facing agents a structured verification step before they rely on an unfamiliar organization or domain.</p></article>
+    <section class="feature-grid shell" aria-label="Potential use cases">
+      <article class="feature"><span class="feature-number">A</span><h2>Brands</h2><p>Explore how official domains, selected digital touchpoints and authorized partner relationships could be represented with explicit scope.</p></article>
+      <article class="feature"><span class="feature-number">B</span><h2>Procurement</h2><p>Test whether evidence-linked supplier claims could help teams inspect a business relationship before relying on it.</p></article>
+      <article class="feature"><span class="feature-number">C</span><h2>Software</h2><p>Resolve a structured identity profile through a machine-readable format and API rather than screen-scraping.</p></article>
+      <article class="feature"><span class="feature-number">D</span><h2>AI agents</h2><p>Explore a structured verification step before a business-facing agent relies on an unfamiliar organization or domain.</p></article>
     </section>
     <section class="demo shell">
       <div class="demo-panel">
-        <div><div class="eyebrow">PORTABLE VERIFICATION</div><h2>The marker is only the doorway</h2><p>The ◇ marker points to the record. The real product is the evidence-backed identity graph and its lifecycle, available to humans and machines.</p></div>
-        <a class="button secondary" href="./use-cases.html">See how it can be used →</a>
+        <div><div class="eyebrow">PORTABLE VERIFICATION</div><h2>The marker is only the doorway.</h2><p>The ◇ marker points to a record. The product hypothesis is an evidence-linked identity and relationship layer that can be inspected by people and software.</p></div>
+        <a class="button secondary" href="./use-cases.html">Explore use cases →</a>
       </div>
     </section>
     <section class="demo shell">
       <div class="demo-panel">
-        <div><div class="eyebrow">PUBLIC REGISTRATION</div><h2>Create an identity record</h2><p>Use the browser extension or the web registration page to prepare a record. Wallet-based enrollment is disabled on the public prototype until its security boundary is reviewed.</p></div>
-        <a class="button secondary" href="./register.html">Open registration →</a>
+        <div><div class="eyebrow">EARLY ACCESS</div><h2>Prepare a draft for review.</h2><p>The intake page can help prepare a draft for a controlled pilot. A local preview or accepted draft is not official registration, independent verification, or proof of domain ownership. Public enrollment remains gated while deployment and security requirements are completed.</p></div>
+        <a class="button secondary" href="./register.html">Open pilot intake →</a>
       </div>
     </section>
   </main>
   <footer class="footer shell">
-    <span>VERQIVIA · Early Access / Controlled Pilot · Independent project, not affiliated with Nothing Technology Limited.</span>
-    <span><a href="./privacy.html">Privacy</a> · <a href="./terms.html">Terms</a> · <a href="./security.html">Security</a> · ◇ Verify before claiming.</span>
+    <span>VERQIVIA · Experimental prototype / controlled-pilot preparation · Independent project, not affiliated with Nothing Technology Limited.</span>
+    <span><a href="./privacy.html">Privacy</a> · <a href="./terms.html">Terms</a> · <a href="./security.html">Security</a> · ◇ Inspect the evidence, not just the badge.</span>
   </footer>
 </body>
 </html>
