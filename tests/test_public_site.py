@@ -93,6 +93,15 @@ class PublicSiteSmokeTests(unittest.TestCase):
                         f"{path.name} references missing local asset: {target}",
                     )
 
+    def test_public_pages_disclose_the_actual_prototype_boundary(self) -> None:
+        homepage = self.read("index.html")
+        commercial = self.read("commercial.html")
+        pilot = self.read("pilot.html")
+        self.assertIn("synthetic demo data", homepage)
+        self.assertIn("live API", homepage)
+        self.assertIn("are not enabled", homepage)
+        self.assertIn("A production service is not currently offered", commercial)
+        self.assertIn("production identity issuance are not", pilot)
 
 
 if __name__ == "__main__":
