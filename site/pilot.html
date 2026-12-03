@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'">
-  <meta name="description" content="VERQIVIA pilot program — business identity and verification infrastructure for human and machine-readable trust records.">
-  <title>Pilot — VERQIVIA</title>
+  <meta name="description" content="VERQIVIA controlled-pilot concept for evidence-linked business identity and relationships.">
+  <title>Controlled-Pilot Preparation — VERQIVIA</title>
   <link rel="stylesheet" href="./assets/styles.css">
 </head>
 <body>
@@ -13,7 +13,7 @@
     <a class="brand" href="./">◇ VERQIVIA</a>
     <nav aria-label="Primary">
       <a href="./verify.html">Verify</a>
-      <a href="./register.html">Register</a>
+      <a href="./register.html">Pilot intake</a>
       <a href="./portal.html">Portal</a>
       <a class="active" href="./pilot.html">Pilot</a>
       <a href="./commercial.html">Commercial</a>
@@ -24,39 +24,46 @@
 
   <main>
     <section class="hero shell">
-      <div class="eyebrow">EARLY BUSINESS PILOT</div>
-      <h1>Give your business one identity that machines can inspect.</h1>
+      <div class="eyebrow">CONTROLLED-PILOT PREPARATION</div>
+      <h1>Test one business identity workflow before scaling it.</h1>
       <p class="lead">
-        VERQIVIA is an experimental identity and verification infrastructure.
-        A pilot tests the model with a real organization, using a limited set of
-        claims, evidence and verification procedures before wider integration.
+        VERQIVIA is an experimental project exploring an evidence-linked,
+        machine-readable layer for selected business identity claims and
+        relationships. A potential pilot should test one organization,
+        a limited claim set, agreed evidence and measurable outcomes.
       </p>
       <div class="input-row hero-action-row--pilot">
-        <a class="button" href="./verify.html?id=NTH-000001">Inspect the demo</a>
-        <a class="button secondary" href="https://github.com/asnad68/VERQIVIA" rel="noreferrer">Read the project</a>
+        <a class="button" href="./verify.html?id=NTH-000001">Inspect the synthetic demo</a>
+        <a class="button secondary" href="./commercial.html">Discuss pilot scope →</a>
       </div>
+      <p class="note note-spaced">
+        Current status: the public demo uses synthetic data. The live API,
+        authenticated server intake and production identity issuance are not
+        enabled. This page describes a proposed pilot, not an already available
+        production service.
+      </p>
     </section>
 
-    <section class="feature-grid shell" aria-label="Pilot structure">
+    <section class="feature-grid shell" aria-label="Proposed pilot structure">
       <article class="feature">
         <span class="feature-number">01</span>
         <h2>Scope</h2>
-        <p>Select a small set of useful business claims: identity, domains, official channels, authorization or other verifiable relationships.</p>
+        <p>Select a small set of useful claims: official domain, business identity, authorized channels or a declared relationship.</p>
       </article>
       <article class="feature">
         <span class="feature-number">02</span>
         <h2>Evidence</h2>
-        <p>Record the sources considered, when they were checked and which verification procedure produced each result.</p>
+        <p>Define source quality, collection time, verification procedure, limits and which evidence may be shown publicly.</p>
       </article>
       <article class="feature">
         <span class="feature-number">03</span>
-        <h2>Verify</h2>
-        <p>Expose a human-readable record and a machine-readable API representation instead of a single opaque trust score.</p>
+        <h2>Inspect</h2>
+        <p>Test whether a human-readable record and machine-readable profile/API can communicate claim status without an opaque trust score.</p>
       </article>
       <article class="feature">
         <span class="feature-number">04</span>
-        <h2>Review</h2>
-        <p>Measure usefulness, friction, privacy requirements and integration needs before deciding whether to continue.</p>
+        <h2>Measure</h2>
+        <p>Compare the current workflow with the proposed approach: time, friction, integration effort and operational risk.</p>
       </article>
     </section>
 
@@ -67,9 +74,10 @@
       </div>
       <p>
         VERQIVIA does not replace company registration, professional advice,
-        regulatory authorization or domain ownership systems. A pilot evaluates
-        whether a transparent identity-and-verification layer is useful for your
-        workflows.
+        regulatory authorization or domain ownership systems. A verification
+        result is limited to the claim, evidence, method, scope and time shown.
+        A pilot must establish whether the workflow adds value beyond existing
+        systems.
       </p>
     </section>
 
@@ -79,21 +87,23 @@
           <div class="eyebrow muted-eyebrow">START A CONVERSATION</div>
           <h2>Bring one real verification problem.</h2>
           <p>
-            Good pilots begin with one concrete problem: proving which domain is
-            official, showing who may act for a business, or making a business
-            identity easier for software to inspect.
+            Examples include confirming an official domain, inspecting a
+            declared distributor or representative relationship, or making a
+            business identity easier for another software system to inspect.
+            These are candidate use cases, not validated customer demand.
           </p>
         </div>
         <a class="button secondary" href="https://www.linkedin.com/in/mehdihadadi/" rel="noreferrer">Contact the project founder →</a>
       </div>
       <p class="note note-spaced">
-        Pilot participation, scope, fees, data handling and any commercial terms should be agreed in writing before real business data is processed.
+        Pilot participation, scope, fees, security, data handling and commercial
+        terms must be agreed in writing before real business data is processed.
       </p>
     </section>
   </main>
 
   <footer class="footer shell">
-    <span>VERQIVIA · Early Access / Controlled Pilot · Independent project, not affiliated with Nothing Technology Limited.</span>
+    <span>VERQIVIA · Experimental prototype / pilot preparation · Independent project, not affiliated with Nothing Technology Limited.</span>
     <span><a href="./terms.html">Terms</a> · <a href="./security.html">Security</a></span>
   </footer>
 </body>
