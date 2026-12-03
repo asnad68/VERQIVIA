@@ -1,5 +1,5 @@
 # VERQIVIA — Technical Partner Brief
-**Prepared:** 2 December 2026  
+**Prepared:** 4 December 2026  
 **Project:** https://asnad68.github.io/VERQIVIA/  
 **Repository:** https://github.com/asnad68/VERQIVIA
 
@@ -17,12 +17,14 @@ The public repository currently includes:
 - Automated unit and integration test suites and GitHub Actions workflows
 - Deployment and security documentation
 
-The latest visible commit on the default branch is dated 29 November 2026. A passing automated test/build workflow is useful evidence of code checks, but it does **not** prove that the service is deployed, production-secure, independently audited, or commercially validated.
+Recent merged work includes a design-only gate for safe domain-verification renewal and API-ingestion tests that reject cross-identity and cross-claim event supersession. The PR-level GitHub Actions run for those ingestion tests passed unit tests, PostgreSQL integration tests, and all container builds before merge. These are repository checks only; they do **not** prove that the service is deployed, production-secure, independently audited, or commercially validated.
 
-As of 2 December 2026:
-- No live API or PostgreSQL service has been provisioned in the connected Render workspace.
-- No paying customers, verified pilot customers, or revenue are claimed.
-- The system has not had an independent security audit.
+The default `main` branch currently has no branch-protection rule enforcing required CI checks. Configure branch protection and required status checks before relying on CI as a mandatory merge gate for outside contributions.
+
+As of 4 December 2026:
+- The latest infrastructure status recorded in the project on 3 December says the connected Render workspace had no live API or PostgreSQL service and Portal API/OIDC was not configured. This was not rechecked during this repository-only update; reconfirm the workspace before making a current deployment claim.
+- No paying customers, verified pilot customers, or revenue are documented in the project. Do not imply commercial traction without new evidence.
+- No independent security audit is documented.
 - Billing, crypto/wallet functionality, broad public registration, and production issuance must remain disabled until separately reviewed and approved.
 - The repository does not currently include a LICENSE file. The project's intended IP and contribution terms need to be clarified before accepting substantial third-party code or transferring rights.
 
