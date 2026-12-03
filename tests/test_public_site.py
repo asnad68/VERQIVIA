@@ -99,7 +99,7 @@ class PublicSiteSmokeTests(unittest.TestCase):
         pilot = self.read("pilot.html")
         self.assertIn("synthetic demo data", homepage)
         self.assertIn("live API", homepage)
-        self.assertIn("are not enabled", homepage)
+        self.assertIn("are not yet enabled", homepage)
         self.assertIn("A production service is not currently offered", commercial)
         self.assertIn("production identity issuance are not", pilot)
 
