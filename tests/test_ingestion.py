@@ -293,6 +293,75 @@ class AuthenticatedWriteIngestionTests(unittest.TestCase):
             "CONFLICT",
         )
 
+    def test_event_cannot_supersede_an_event_from_another_identity(self):
+        other_event = self.store.get_event("VER-000001")
+        self.assertNotEqual(other_event.record["subject"], "NTH-123456")
+
+        bundle = self.identity_bundle()
+        bundle["verification_events"][0]["supersedes"] = other_event.record["event_id"]
+        response, payload = self.post_bundle(bundle, key="cross-identity-supersession")
+
+        self.assertEqual(response.status, 422)
+        self.assertEqual(
+            json.loads(payload)["code"],
+            "INVALID_INGESTION_BUNDLE",
+        )
+        with self.assertRaises(Exception):
+            self.store.get_identity("NTH-123456")
+        with self.assertRaises(Exception):
+            self.store.get_evidence("EVD-123456")
+        with self.assertRaises(Exception):
+            self.store.get_event("VER-123456")
+
+    def test_event_cannot_supersede_a_different_claim_and_failure_is_atomic(self):
+        initial_bundle = self.identity_bundle()
+        initial_response, _ = self.post_bundle(
+            initial_bundle,
+            key="supersession-base",
+        )
+        self.assertEqual(initial_response.status, 200)
+        prior_event = copy.deepcopy(
+            self.store.get_event("VER-123456").record
+        )
+
+        changed = copy.deepcopy(initial_bundle)
+        second_claim = copy.deepcopy(changed["identities"][0]["claims"][0])
+        second_claim["claim_id"] = "CLM-888888"
+        second_claim["statement"] = "A separate claim used to test supersession boundaries."
+        changed["identities"][0]["claims"].append(second_claim)
+
+        second_evidence = copy.deepcopy(changed["evidence"][0])
+        second_evidence["evidence_id"] = "EVD-888888"
+        second_evidence["source"]["title"] = "Second claim test evidence"
+        changed["evidence"].append(second_evidence)
+
+        second_event = copy.deepcopy(changed["verification_events"][0])
+        second_event["event_id"] = "VER-888888"
+        second_event["occurred_at"] = "2026-09-26T01:00:00Z"
+        second_event["claim_id"] = "CLM-888888"
+        second_event["evidence"] = ["EVD-888888"]
+        second_event["supersedes"] = "VER-123456"
+        changed["verification_events"] = [second_event]
+
+        response, payload = self.post_bundle(
+            changed,
+            key="cross-claim-supersession",
+        )
+        self.assertEqual(response.status, 422)
+        self.assertEqual(
+            json.loads(payload)["code"],
+            "INVALID_INGESTION_BUNDLE",
+        )
+
+        stored_identity = self.store.get_identity("NTH-123456")
+        self.assertEqual(stored_identity.revision, 1)
+        self.assertEqual(len(stored_identity.record["claims"]), 1)
+        self.assertEqual(self.store.get_event("VER-123456").record, prior_event)
+        with self.assertRaises(Exception):
+            self.store.get_evidence("EVD-888888")
+        with self.assertRaises(Exception):
+            self.store.get_event("VER-888888")
+
     def test_authorized_ingestion_rolls_back_authorization_on_post_consume_failure(self):
         from datetime import datetime, timedelta, timezone
 
