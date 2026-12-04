@@ -152,6 +152,19 @@ class ExperimentalMLDSA65ProofTests(unittest.TestCase):
         with self.assertRaises(ProofError):
             self.verify(envelope=altered)
 
+    def test_non_string_resource_type_fails_closed(self):
+        altered = copy.deepcopy(self.envelope)
+        altered["resource_type"] = ["identity"]
+        with self.assertRaises(ProofError):
+            validate_mldsa65_envelope(altered)
+
+    def test_non_string_registry_status_fails_closed(self):
+        registry = copy.deepcopy(self.registry)
+        registry["issuers"][0]["status"] = ["DEMO"]
+        result = self.verify(registry=registry)
+        self.assertFalse(result["valid"])
+        self.assertFalse(result["checks"]["issuer_key"])
+
     def test_unknown_profile_version_is_rejected(self):
         altered = copy.deepcopy(self.envelope)
         altered["version"] = "0.1"
