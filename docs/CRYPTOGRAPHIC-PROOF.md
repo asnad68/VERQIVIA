@@ -45,7 +45,9 @@ W3C's Data Integrity EdDSA Cryptosuites v1.0 is a Recommendation. VERQIVIA v0.1 
 
 SHA-256 is used here as a resource-binding digest; it is not the signature algorithm. Its risk and parameter choice must be assessed separately from public-key signature algorithms.
 
-The approved migration direction is to preserve v0.1 for historical verification, define a new explicit proof profile/algorithm identifier, and evaluate standardized NIST post-quantum digital signatures such as ML-DSA (FIPS 204) and SLH-DSA (FIPS 205). ML-KEM (FIPS 203) is a key-encapsulation mechanism, not a signature replacement. See POST-QUANTUM-CRYPTOGRAPHY-STRATEGY.md for the acceptance gates. No PQC capability is implemented by this documentation change.
+A separate experimental ML-DSA-65 profile now exists in `src/nothing_pqc.py`, using the pinned `cryptography` library API and separate experimental schemas. It is not accepted by the production Ed25519 verifier or registry and is not integrated into the API or browser Verify Web. It currently has project regression tests, but no project-level official NIST ACVP known-answer vector or independent cryptographic review. See `PQC-EXPERIMENTAL-PROFILE.md` for precise scope and remaining gates.
+
+The migration direction remains to preserve v0.1 for historical verification, define explicit proof profile/algorithm identifiers, and evaluate standardized NIST signatures such as ML-DSA (FIPS 204) and SLH-DSA (FIPS 205). ML-KEM (FIPS 203) is a key-encapsulation mechanism, not a signature replacement. See `POST-QUANTUM-CRYPTOGRAPHY-STRATEGY.md` for the overall acceptance gates.
 
 ## Issuer registry
 
