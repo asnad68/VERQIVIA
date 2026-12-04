@@ -21,7 +21,7 @@ The second strategy session reviewed the competitive landscape, narrowed the ini
 
 ## Session 003 — 4 December 2026: post-quantum security
 
-The strategy room elevated post-quantum cryptography to a P0 architecture priority. The current Ed25519 proof layer is not PQC-resistant; the immediate work is crypto-dependency inventory and versioned crypto agility, followed by standard-based signature evaluation and independent review. This does not imply that current quantum computers can break all deployed cryptography or that VERQIVIA can make third-party platforms quantum-resistant. See the detailed strategy and migration gates in POST-QUANTUM-CRYPTOGRAPHY-STRATEGY.md.
+The strategy room elevated post-quantum cryptography to a P0 architecture priority. The current Ed25519 proof layer is not PQC-resistant; the immediate work is crypto-dependency inventory and versioned crypto agility, followed by standard-based signature evaluation and independent review. This does not imply that current quantum computers can break all deployed cryptography or that VERQIVIA can make third-party platforms quantum-resistant. See [Strategy Room Session 003](STRATEGY-ROOM-SESSION-003-2026-12-04.md) and the detailed migration gates in [POST-QUANTUM-CRYPTOGRAPHY-STRATEGY.md](POST-QUANTUM-CRYPTOGRAPHY-STRATEGY.md).
 
 ## Technical status
 API, OpenAPI specifications, schemas, static Verify/Portal prototype, PostgreSQL adapter, proof primitives, tests and CI exist. Relevant CI checks passed on 29 Nov 2026. However the connected Render workspace has no live API or PostgreSQL service; no independent security audit or customer pilot is evidenced. The portal's live API/OIDC configuration remains unfinished.
