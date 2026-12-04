@@ -27,6 +27,14 @@ Proof verification is now surfaced in the public Verify Web demo. The browser re
 
 The durable storage model and API read path now publish proof envelopes for identity resources. Proofs are immutable, linked by resource type/id/hash, exposed at `GET /v1/proofs/{envelope_id}`, and included in identity reads. The API verifies the current resource hash and issuer/key/signature state before reporting the proof result.
 
+## Post-quantum migration — P0 architecture priority
+
+The current Ed25519 proof envelope remains a classical v0.1 profile. Before production issuance, the project must inventory cryptographic dependencies and design a versioned, crypto-agile proof format with strict algorithm-to-key binding. Evaluate NIST ML-DSA (FIPS 204) and SLH-DSA (FIPS 205) as signature candidates; do not confuse ML-KEM (FIPS 203), which is for key encapsulation, with digital signatures.
+
+Requirements include immutable historical v0.1 verification, explicit suite identifiers, downgrade rejection, cross-runtime test vectors, issuer-key lifecycle/rotation/revocation, browser/API compatibility tests, and independent cryptographic review. Passing this stage would support only a narrowly worded claim about the verified proof profile, not a claim that the entire platform or external dependencies are quantum-resistant.
+
+Detailed decision record: POST-QUANTUM-CRYPTOGRAPHY-STRATEGY.md.
+
 ## Production gates
 
 - cross-runtime canonicalization test vectors;

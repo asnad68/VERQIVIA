@@ -13,7 +13,7 @@ The latest infrastructure status recorded on 3 Dec says the connected Render wor
 
 ## Delivery sequence
 1. **3–5 Dec:** freeze scope; verify repository/CI state; create the decision log and delivery checklist; remove ambiguity around the one pilot workflow.
-2. **6–8 Dec:** run/inspect the test suite and deployment preflight; fix only evidence-backed high-priority defects; document reproducible local/demo steps; configure main-branch protection to require the relevant CI checks before merge; no feature creep.
+2. **6–8 Dec:** run/inspect the test suite and deployment preflight; fix only evidence-backed high-priority defects; document reproducible local/demo steps; configure main-branch protection to require the relevant CI checks before merge; complete the first cryptographic dependency inventory and versioned proof-format migration design; do not rush a PQC implementation without vectors and review; no unrelated feature creep.
 3. **9–11 Dec:** perform a security/authorization/expiry/revocation threat review; recruit an independent senior engineer; prepare a synthetic-data end-to-end demo and checklist.
 4. **12–14 Dec:** hold initial customer discovery, test the use case, compare current alternatives, and record actual evidence. Never fabricate interviews or customer commitments.
 5. **15–17 Dec:** review test evidence and external feedback; close only verified blockers; prepare release-candidate notes and a handover package. If critical security, deployment, or buyer evidence is missing, label it a controlled prototype and state blockers.
@@ -22,6 +22,7 @@ The latest infrastructure status recorded on 3 Dec says the connected Render wor
 - One narrow workflow and explicit non-goals;
 - tests/build checks passing on the exact candidate commit;
 - required CI checks enforced by a main-branch protection rule;
+- cryptographic dependency inventory and versioned PQC proof-migration design documented, with implementation status clearly disclosed;
 - documented demo that another engineer can reproduce;
 - no secrets in repository; security gaps labelled and triaged;
 - independent technical assessment requested or completed;

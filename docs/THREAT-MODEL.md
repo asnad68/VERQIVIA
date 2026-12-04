@@ -143,3 +143,14 @@ Two API instances may update the same identity or submit the same ingestion conc
 Two API instances may start at the same time and attempt the same schema migration.
 
 **Control:** migrations acquire a transaction-scoped advisory lock before inspecting and applying the schema version.
+
+### Cryptographically relevant quantum computing and algorithm agility
+
+**Risk:** a sufficiently capable fault-tolerant quantum computer could undermine RSA and elliptic-curve public-key algorithms used in signatures or key establishment. The current VERQIVIA v0.1 proof layer uses Ed25519 and must not be described as post-quantum-resistant. External dependencies (for example OIDC/JWT, wallet/SIWE integrations and TLS termination) have separate algorithms and migration owners; changing the proof envelope alone does not cover them.
+
+**Current control / limitation:** the project has a documented P0 migration strategy, but the PQC proof format and implementation are not yet delivered. The algorithm inventory is incomplete until each source path, runtime, hosted boundary and third-party dependency is checked.
+
+**Required treatment:** maintain a component-by-component cryptographic inventory; use explicitly versioned algorithms and key types; preserve historical v0.1 verification; evaluate NIST-standardized ML-DSA (FIPS 204) and SLH-DSA (FIPS 205) signatures; reject downgrade and cross-algorithm confusion; test key rotation/revocation and cross-runtime vectors; obtain independent review. ML-KEM (FIPS 203) is for key establishment and is not a signature algorithm.
+
+**Residual-risk rule:** never claim "quantum-proof", "unbreakable", or whole-platform quantum resistance. A successful PQC proof check only describes the specific profile verified; it does not certify external transport, tokens, wallets, servers, hardware or business claims.
+
