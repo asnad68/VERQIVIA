@@ -99,7 +99,7 @@ def _validate_resource_reference(
 ) -> None:
     if not isinstance(resource, Mapping):
         raise ProofError("resource must be an object")
-    if resource_type not in RESOURCE_ID_FIELDS:
+    if not isinstance(resource_type, str) or resource_type not in RESOURCE_ID_FIELDS:
         raise ProofError("unsupported resource_type")
     field, pattern = RESOURCE_ID_FIELDS[resource_type]
     if not isinstance(resource_id, str) or not pattern.fullmatch(resource_id):
@@ -162,7 +162,7 @@ def _validate_envelope(envelope: Mapping[str, Any]) -> None:
 
     resource_type = envelope["resource_type"]
     resource_id = envelope["resource_id"]
-    if resource_type not in RESOURCE_ID_FIELDS:
+    if not isinstance(resource_type, str) or resource_type not in RESOURCE_ID_FIELDS:
         raise ProofError("unsupported resource_type")
     _, resource_pattern = RESOURCE_ID_FIELDS[resource_type]
     if not isinstance(resource_id, str) or not resource_pattern.fullmatch(resource_id):
@@ -300,7 +300,8 @@ def verify_mldsa65_envelope(
     if len(matched_issuers) != 1:
         raise ProofError("PQC registry contains duplicate issuer ids")
     issuer = matched_issuers[0]
-    if issuer.get("status") not in {"ACTIVE", "DEMO"}:
+    issuer_status = issuer.get("status")
+    if not isinstance(issuer_status, str) or issuer_status not in {"ACTIVE", "DEMO"}:
         return {
             "valid": False, "profile": PQC_PROFILE, "algorithm": PQC_PROOF_TYPE,
             "checks": {"structure": True, "resource_hash": True, "issuer_key": False, "signature": False},
