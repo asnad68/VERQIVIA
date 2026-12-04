@@ -564,9 +564,9 @@ The API contract intentionally exposes the resolved verification graph instead o
 
 The repository now includes a detached Ed25519 proof envelope, an issuer/key registry, deterministic signing input, a public demo key discovery document and tamper/key-lifecycle tests. The proof layer establishes integrity and signer-key binding for an exact resource; it does not by itself establish the truth of the underlying claim. **The current Ed25519 proof profile is not post-quantum-resistant.**
 
-Post-quantum migration is now a priority in the security architecture, beginning with a cryptographic dependency inventory, a versioned crypto-agility design, and evaluation of standardized NIST post-quantum signature algorithms. This is a strategy/design stage, not an implemented PQC signature feature or a claim that the whole service is quantum-resistant.
+Post-quantum migration is now a priority in the security architecture. A separate experimental ML-DSA-65 proof profile now exists in `src/nothing_pqc.py`, with its own schemas and regression tests. **It is not integrated into the production proof verifier, issuer registry, API or browser Verify Web, and the current Ed25519 production profile remains classical.** This prototype is not a claim that the whole service is quantum-resistant.
 
-See `docs/CRYPTOGRAPHIC-PROOF.md`, `docs/ROADMAP-CRYPTO-PROOF.md`, and `docs/POST-QUANTUM-CRYPTOGRAPHY-STRATEGY.md`.
+See `docs/CRYPTOGRAPHIC-PROOF.md`, `docs/ROADMAP-CRYPTO-PROOF.md`, `docs/POST-QUANTUM-CRYPTOGRAPHY-STRATEGY.md`, and `docs/PQC-EXPERIMENTAL-PROFILE.md`.
 
 ## Commercial Pilot
 

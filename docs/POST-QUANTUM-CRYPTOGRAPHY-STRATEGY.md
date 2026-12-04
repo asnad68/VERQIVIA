@@ -31,7 +31,15 @@ The current VERQIVIA proof implementation is **not post-quantum-resistant**:
 
 Ed25519 and RSA are based on mathematical problems that a sufficiently capable fault-tolerant quantum computer could undermine. SHA-256 resource hashing serves a different purpose and should not be casually described as "broken by Shor's algorithm". Hashes, signatures, key establishment, token signing, wallet authentication, TLS and firmware/key trust are separate components and require separate decisions.
 
-## Standards to evaluate
+## First implementation milestone — isolated prototype
+
+The repository now has a standalone experimental ML-DSA-65 envelope implementation in `src/nothing_pqc.py`, using the existing `cryptography==50.0.2` dependency. The profile has separate envelope/issuer-registry schemas and regression tests. It deliberately does not alter the production Ed25519 envelope, production issuer registry, API storage/read path or browser Verify Web.
+
+This is progress on algorithm evaluation, not a completed migration. Project-level official ACVP known-answer vectors, independent cryptographic review, end-to-end browser/API interoperability, and full dependency inventory remain open. The prototype's context/canonicalization profile is specific to this experimental version; it must not be assumed interoperable with other ML-DSA protocols unless independently tested.
+
+See `PQC-EXPERIMENTAL-PROFILE.md` for exact behavior, test command and acceptance gates.
+
+
 
 NIST's currently published core PQC standards include:
 
