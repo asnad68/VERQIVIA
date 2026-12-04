@@ -15,6 +15,10 @@ Keep the global ambition but prove one narrow workflow first. Test these initial
 
 Differentiation hypothesis: a portable evidence-linked record for selected claims with clear scope, source, freshness, expiry, and revocation. Complement existing domain, identity, registry, anti-fraud and LEI/vLEI systems; do not claim to replace them.
 
+## Session 002 — 4 December 2026
+
+The second strategy session reviewed the competitive landscape, narrowed the initial customer hypothesis to supplier onboarding, and made customer discovery the next priority over feature expansion. See [the full decision record](STRATEGY-ROOM-SESSION-002-2026-12-04.md). These are hypotheses and operating decisions, not evidence that buyers have validated the product.
+
 ## Technical status
 API, OpenAPI specifications, schemas, static Verify/Portal prototype, PostgreSQL adapter, proof primitives, tests and CI exist. Relevant CI checks passed on 29 Nov 2026. However the connected Render workspace has no live API or PostgreSQL service; no independent security audit or customer pilot is evidenced. The portal's live API/OIDC configuration remains unfinished.
 
