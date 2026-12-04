@@ -39,6 +39,14 @@ The prototype uses Ed25519 through the Python cryptography library. Public keys 
 
 W3C's Data Integrity EdDSA Cryptosuites v1.0 is a Recommendation. VERQIVIA v0.1 does not claim W3C Data Integrity conformance; it defines a smaller envelope so the project's trust model can be tested before a standards-profile implementation is adopted.
 
+## Post-quantum status
+
+**The v0.1 Ed25519 proof profile is not post-quantum-resistant.** The current verifier only accepts the NOTHING-ED25519 proof type, an active Ed25519 public key, and a 64-byte signature. A sufficiently capable fault-tolerant quantum computer could undermine elliptic-curve signatures such as Ed25519. This document does not claim that such a practical attack is available today.
+
+SHA-256 is used here as a resource-binding digest; it is not the signature algorithm. Its risk and parameter choice must be assessed separately from public-key signature algorithms.
+
+The approved migration direction is to preserve v0.1 for historical verification, define a new explicit proof profile/algorithm identifier, and evaluate standardized NIST post-quantum digital signatures such as ML-DSA (FIPS 204) and SLH-DSA (FIPS 205). ML-KEM (FIPS 203) is a key-encapsulation mechanism, not a signature replacement. See POST-QUANTUM-CRYPTOGRAPHY-STRATEGY.md for the acceptance gates. No PQC capability is implemented by this documentation change.
+
 ## Issuer registry
 
 Verification resolves:
