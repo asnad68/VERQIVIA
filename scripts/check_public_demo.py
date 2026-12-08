@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
-from urllib.parse import urljoin
+from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -141,11 +141,19 @@ def _fetch_text(url: str, attempts: int, delay_seconds: float) -> str:
     last_error: Exception | None = None
     for attempt in range(attempts):
         try:
+            # Use a unique query so a stale CDN-cached 404 does not mask a fresh deploy.
+            parts = urlsplit(url)
+            query = parse_qsl(parts.query, keep_blank_values=True)
+            query.append(("_verqivia_smoke", str(time.time_ns())))
+            fresh_url = urlunsplit(
+                (parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment)
+            )
             request = Request(
-                url,
+                fresh_url,
                 headers={
                     "Accept": "text/html,application/javascript,application/json,*/*",
-                    "Cache-Control": "no-cache",
+                    "Cache-Control": "no-cache, no-store",
+                    "Pragma": "no-cache",
                     "User-Agent": "VERQIVIA-Pages-Smoke-Check/1.0",
                 },
             )
