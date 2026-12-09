@@ -35,7 +35,13 @@ Requirements include immutable historical v0.1 verification, explicit suite iden
 
 Detailed decision record: POST-QUANTUM-CRYPTOGRAPHY-STRATEGY.md.
 
-## Production gates
+## Experimental ML-DSA-65 profile
+
+The standalone prototype in `src/nothing_pqc.py` creates and verifies a versioned ML-DSA-65 envelope using the repository's existing restricted canonical-JSON and SHA-256 resource-binding functions. Separate experimental schemas and unit tests cover valid verification, tampering, issuer/key lifecycle, expiry, context, profile version, schema validity and downgrade rejection.
+
+It is not wired into the production API, production issuer registry, database storage, or public Verify Web. It is not a certification or independent audit, and official project-level ACVP known-answer vectors have not yet been added. Do not expose it for real organization issuance until the remaining gates in `docs/PQC-EXPERIMENTAL-PROFILE.md` pass.
+
+
 
 - cross-runtime canonicalization test vectors;
 - external interoperability testing;
