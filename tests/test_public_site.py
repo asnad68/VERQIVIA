@@ -102,7 +102,7 @@ class PublicSiteSmokeTests(unittest.TestCase):
         self.assertIn('src="./assets/company-confirmation.js"', homepage)
         self.assertIn("/v1/organization/domain-challenge", script)
         self.assertIn("/v1/organization/domain-verify", script)
-        self.assertIn("domain-control verified", script.lower())
+        self.assertIn("domain control verified", script.lower())
         self.assertIn("does not by itself certify the legal entity", script)
         self.assertIn("if (!ENABLED || !API_BASE)", script)
         self.assertIn("window.NOTHING_IDENTITY_CONTROL_ENABLED = false", config)
