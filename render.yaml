@@ -17,8 +17,6 @@ services:
     envVars:
       - key: NOTHING_ENROLLMENT_API_HOST
         value: 0.0.0.0
-      - key: NOTHING_ENROLLMENT_API_PORT
-        value: "8080"
       - key: NOTHING_STORAGE_BACKEND
         value: postgres
       # Runtime connection must authenticate as the least-privileged nothing_app role.
