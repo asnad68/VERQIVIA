@@ -233,7 +233,7 @@
         responseBox.select();
         status.textContent = error.message || "Select the response text and copy it manually.";
       }
-    });
+    };
   }
 
   const api = { buildReviewResponse, mount };
