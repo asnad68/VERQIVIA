@@ -1,0 +1,38 @@
+name: VERQIVIA Supabase PostgreSQL Migrations
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verqivia-supabase-migrations
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      NOTHING_POSTGRES_DSN: ${{ secrets.NOTHING_POSTGRES_APP_DSN }}
+      NOTHING_POSTGRES_MIGRATOR_DSN: ${{ secrets.NOTHING_POSTGRES_MIGRATOR_DSN }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install production dependencies
+        run: python -m pip install -r requirements-prod.txt
+      - name: Validate migration secrets and run schema migrations
+        run: |
+          if [ -z "$NOTHING_POSTGRES_DSN" ] || [ -z "$NOTHING_POSTGRES_MIGRATOR_DSN" ]; then
+            echo "Both NOTHING_POSTGRES_APP_DSN and NOTHING_POSTGRES_MIGRATOR_DSN repository secrets are required."
+            exit 1
+          fi
+          if [ "$NOTHING_POSTGRES_DSN" = "$NOTHING_POSTGRES_MIGRATOR_DSN" ]; then
+            echo "Runtime and migration DSNs must be different."
+            exit 1
+          fi
+          python scripts/migrate_postgres.py
