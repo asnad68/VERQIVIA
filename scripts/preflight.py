@@ -140,7 +140,8 @@ def main() -> int:
     for required_port_setting in ("PORT=10000", "EXPOSE 10000", "127.0.0.1:10000/readyz"):
         if required_port_setting not in enrollment_dockerfile:
             raise AssertionError(f"enrollment Dockerfile is missing Render port setting: {required_port_setting}")
-    if "NOTHING_ENROLLMENT_API_PORT" in render_text:
+    render_blueprint_text = (ROOT / "render.yaml").read_text(encoding="utf-8")
+    if "NOTHING_ENROLLMENT_API_PORT" in render_blueprint_text:
         raise AssertionError("free Render Blueprint must not override the platform-managed PORT")
 
     dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
