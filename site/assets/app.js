@@ -689,6 +689,7 @@
           };
 
     renderProof(proofResult);
+    window.VERQIVIA_COMPANY_REVIEW?.mount(record);
 
     const profileLink = $("#profile-link");
     if (profileLink) {
