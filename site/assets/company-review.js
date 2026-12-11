@@ -191,7 +191,7 @@
     });
 
     panel.hidden = false;
-    generateButton.addEventListener("click", () => {
+    generateButton.onclick = () => {
       try {
         const responses = entries.map((entry) => ({
           claimId: entry.claimId,
@@ -218,9 +218,9 @@
         copyButton.hidden = true;
         status.textContent = error.message || "The review response could not be prepared.";
       }
-    });
+    };
 
-    copyButton.addEventListener("click", async () => {
+    copyButton.onclick = async () => {
       if (!responseBox.value) return;
       try {
         if (!navigator.clipboard || !navigator.clipboard.writeText) {
