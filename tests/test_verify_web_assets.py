@@ -195,5 +195,86 @@ class VerifyWebAssetTests(unittest.TestCase):
         )
 
 
+    def test_spacex_public_source_record_is_separate_from_the_synthetic_signature(self):
+        from jsonschema import Draft202012Validator, FormatChecker
+        from src.nothing_verify import validate_evidence, validate_identity, validate_verification_event
+
+        identity = next(
+            item for item in self.bundle["identities"]
+            if item["nothing_id"] == "NTH-000002"
+        )
+        metadata = self.bundle["record_metadata"]["NTH-000002"]
+        events = [
+            event for event in self.bundle["verification_events"]
+            if event["subject"] == "NTH-000002"
+        ]
+        evidence_ids = {evidence_id for event in events for evidence_id in event.get("evidence", [])}
+        evidence = [
+            item for item in self.bundle["evidence"]
+            if item["evidence_id"] in evidence_ids
+        ]
+        profile = read_json(ROOT / "site/data/spacex-public-profile.json")
+
+        self.assertEqual(metadata["classification"], "public_source_research")
+        self.assertEqual(identity["subject"]["name"], "Space Exploration Technologies Corp.")
+        self.assertEqual(len(identity["claims"]), 3)
+        self.assertTrue(all(claim["status"] == "SOURCE-VERIFIED" for claim in identity["claims"]))
+        self.assertTrue(all(
+            claim["authorization"]["status"] == "NOT_CONFIRMED"
+            for claim in identity["claims"]
+        ))
+        self.assertNotEqual(self.proof["resource_id"], identity["nothing_id"])
+        self.assertIn("not spacex-issued or endorsed", metadata["notice"].lower())
+        self.assertEqual(profile["verqivia_id"], "NTH-000002")
+        self.assertNotIn("proofs", profile, "A SpaceX-issued signature must not be implied.")
+        self.assertIn("SpaceX has not issued", profile["disclaimer"])
+
+        validate_identity(identity)
+        for item in evidence:
+            validate_evidence(item)
+        for event in events:
+            validate_verification_event(event)
+            self.assertEqual(event["result"]["status"], "SOURCE-VERIFIED")
+            self.assertTrue(set(event["evidence"]).issubset(evidence_ids))
+
+        schema_paths = {
+            "identity": ROOT / "schema/identity.schema.json",
+            "evidence": ROOT / "schema/evidence.schema.json",
+            "event": ROOT / "schema/verification-event.schema.json",
+            "profile": ROOT / "schema/portable-verification-profile.schema.json",
+        }
+        instances = [
+            ("identity", identity),
+            *[("evidence", item) for item in evidence],
+            *[("event", item) for item in events],
+            ("profile", profile),
+        ]
+        for label, instance in instances:
+            schema = read_json(schema_paths[label])
+            errors = list(Draft202012Validator(schema, format_checker=FormatChecker()).iter_errors(instance))
+            with self.subTest(schema=label):
+                self.assertEqual(errors, [], "; ".join(error.message for error in errors))
+
+        for item in evidence:
+            self.assertTrue(item["source"]["reference"].startswith("https://"))
+        app_js = (ROOT / "site/assets/app.js").read_text(encoding="utf-8")
+        self.assertIn('"SPACEX": "NTH-000002"', app_js)
+        self.assertIn("PUBLIC-SOURCE RESEARCH", app_js)
+        self.assertIn("NOT COMPANY-CONFIRMED", app_js)
+        self.assertIn("No SpaceX-issued or SpaceX-authorized cryptographic proof", app_js)
+
+    def test_spacex_machine_profile_and_company_confirmation_controls_are_published(self):
+        profile = read_json(ROOT / "site/data/spacex-public-profile.json")
+        self.assertEqual(profile["subject"]["name"], "Space Exploration Technologies Corp.")
+        self.assertEqual(
+            profile["links"]["verify"],
+            "https://asnad68.github.io/VERQIVIA/verify.html?id=SpaceX",
+        )
+        self.assertEqual(profile["verification"]["evidence_count"], 3)
+        homepage = (ROOT / "site/index.html").read_text(encoding="utf-8")
+        self.assertIn('id="official-confirmation-toggle"', homepage)
+        self.assertTrue((ROOT / "site/assets/company-confirmation.js").is_file())
+
+
 if __name__ == "__main__":
     unittest.main()
