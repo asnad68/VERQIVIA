@@ -142,8 +142,26 @@ def main() -> int:
         if required_exception not in dockerignore:
             raise AssertionError(f"Docker ignore rules exclude required synthetic fixtures: {required_exception}")
     render_text = (ROOT / "render.yaml").read_text(encoding="utf-8")
-    if "python scripts/migrate_postgres.py && python scripts/seed_synthetic_demo.py" not in render_text:
-        raise AssertionError("Render pre-deploy command must migrate and seed the synthetic demo fixture")
+    if "dockerfilePath: ./Dockerfile.enrollment" in render_text:
+        # Render Free web services do not support pre-deploy commands. The
+        # enrollment-only pilot therefore runs schema migrations explicitly
+        # through a protected, manually dispatched GitHub Actions workflow.
+        migration_workflow_path = ROOT / ".github/workflows/migrate-supabase.yml"
+        if not migration_workflow_path.is_file():
+            raise AssertionError("enrollment gateway deployment requires a manual PostgreSQL migration workflow")
+        migration_workflow = migration_workflow_path.read_text(encoding="utf-8")
+        if (
+            "workflow_dispatch:" not in migration_workflow
+            or "python scripts/migrate_postgres.py" not in migration_workflow
+        ):
+            raise AssertionError("manual migration workflow must run scripts/migrate_postgres.py")
+        if "preDeployCommand:" in render_text:
+            raise AssertionError("Render Free Blueprint must not define an unsupported pre-deploy command")
+    elif "dockerfilePath: ./Dockerfile" in render_text:
+        if "python scripts/migrate_postgres.py && python scripts/seed_synthetic_demo.py" not in render_text:
+            raise AssertionError("core API deployment must migrate and seed the synthetic demo fixture")
+    else:
+        raise AssertionError("Render Blueprint must identify a supported VERQIVIA Dockerfile")
     if public_current_registry != public_registry:
         raise AssertionError(
             "site/.well-known/verqivia-keys.json diverges from site/data/demo-issuer-registry.json"
