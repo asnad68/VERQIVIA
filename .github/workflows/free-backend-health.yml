@@ -1,0 +1,30 @@
+name: VERQIVIA Free Backend Health
+on:
+  schedule:
+    # One real readiness check every six hours. This is monitoring, not a keep-alive loop.
+    - cron: "19 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verqivia-free-backend-health
+  cancel-in-progress: false
+
+jobs:
+  health:
+    if: ${{ vars.VERQIVIA_ENROLLMENT_API_ORIGIN != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    env:
+      API_ORIGIN: ${{ vars.VERQIVIA_ENROLLMENT_API_ORIGIN }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Check public API and PostgreSQL readiness
+        run: python scripts/check_backend_health.py --origin "$API_ORIGIN"
