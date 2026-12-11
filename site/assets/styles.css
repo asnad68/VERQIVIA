@@ -216,6 +216,110 @@ button, .button {
   line-height: 1.5;
 }
 
+.company-review-panel {
+  margin-top: 24px;
+}
+
+.company-review-panel > h2 {
+  margin: 8px 0 10px;
+}
+
+.company-review-claims {
+  display: grid;
+  gap: 14px;
+  margin: 20px 0;
+}
+
+.company-review-claim {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 16px;
+  background: rgba(255,255,255,.55);
+}
+
+.company-review-claim-id {
+  display: block;
+  font: 700 .78rem "SFMono-Regular", Consolas, monospace;
+  color: var(--muted);
+}
+
+.company-review-claim-statement {
+  margin: 9px 0 14px;
+  line-height: 1.55;
+}
+
+.company-review-claim label,
+.company-review-reviewer > label:not(.company-review-authority) {
+  display: block;
+  font-size: .88rem;
+  font-weight: 700;
+  margin: 11px 0 6px;
+}
+
+.company-review-claim select,
+.company-review-claim textarea,
+.company-review-reviewer input,
+.company-review-response {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 11px 12px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+}
+
+.company-review-claim textarea {
+  margin-top: 8px;
+  min-height: 74px;
+  resize: vertical;
+}
+
+.company-review-reviewer {
+  display: grid;
+  gap: 8px;
+  max-width: 760px;
+}
+
+.company-review-authority {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 12px 0;
+  font-size: .9rem;
+  line-height: 1.5;
+}
+
+.company-review-authority input {
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+  min-width: 18px;
+  margin: 2px 0 0;
+  accent-color: var(--ink);
+}
+
+.company-review-response {
+  min-height: 280px;
+  margin: 10px 0 4px;
+  font: .84rem/1.5 "SFMono-Regular", Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.company-review-reviewer button[hidden] {
+  display: none;
+}
+
+.company-review-reviewer [role="status"] {
+  line-height: 1.5;
+}
+
+@media (max-width: 640px) {
+  .company-review-panel { padding: 18px; }
+  .company-review-claim { padding: 13px; }
+}
+
 .feature-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
