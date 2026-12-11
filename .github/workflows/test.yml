@@ -34,6 +34,7 @@ jobs:
           node --check tests/test_portal_draft.js
           node --check tests/test_portal_auth.js
           node --check site/assets/app.js
+          node --check site/assets/company-confirmation.js
           node --check site/assets/verification-state.js
           node --check tests/test_verification_state.js
           node --test tests/test_portal_draft.js tests/test_portal_auth.js tests/test_verification_state.js
