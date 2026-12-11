@@ -512,7 +512,7 @@
 
     const claims = identity.claims || [];
     const summary = isPublicSourceResearch
-      ? { label: "NOT COMPANY-CONFIRMED", className: "status-warn" }
+      ? { label: "AWAITING COMPANY CONFIRMATION", className: "status-warn" }
       : window.VERQIVIA_VERIFICATION_STATE.deriveRecordState(
           claims,
           identity.revocation?.status
