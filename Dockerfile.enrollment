@@ -3,7 +3,7 @@ FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     NOTHING_ENROLLMENT_API_HOST=0.0.0.0 \
-    NOTHING_ENROLLMENT_API_PORT=8080 \
+    PORT=10000 \
     NOTHING_STORAGE_BACKEND=postgres
 
 WORKDIR /app
@@ -24,11 +24,11 @@ RUN addgroup --system --gid 10001 nothing \
 
 USER nothing
 
-EXPOSE 8080
+EXPOSE 10000
 
 STOPSIGNAL SIGTERM
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-    CMD python -c "import urllib.request; urllib.request.urlopen(\"http://127.0.0.1:8080/readyz\", timeout=4)"
+    CMD python -c "import urllib.request; urllib.request.urlopen(\"http://127.0.0.1:10000/readyz\", timeout=4)"
 
 CMD ["python", "-m", "src.nothing_enrollment_gateway"]
