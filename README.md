@@ -84,6 +84,7 @@ See:
 - `docs/PILOT-SERVER-SMOKE-TEST.md` — step-by-step live pilot connection and negative security tests.
 - `docs/DOMAIN-VERIFICATION-EXPIRY.md` — explicit claim/domain validity-window behavior, expected states, and the remaining live DNS/domain-control gate.
 - `docs/DOMAIN-VERIFICATION-RENEWAL-DESIGN.md` — safe renewal design and acceptance gates; design only, not an implemented endpoint.
+- `docs/FREE-TIER-DEPLOYMENT.md` — no-cost pilot deployment topology, Supabase setup, manual migrations, and operational limits.
 
 ### Why this can matter to a large company
 
