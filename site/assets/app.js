@@ -511,10 +511,12 @@
       (identity.subject?.type || "unknown type").replaceAll("_", " ");
 
     const claims = identity.claims || [];
-    const summary = window.VERQIVIA_VERIFICATION_STATE.deriveRecordState(
-      claims,
-      identity.revocation?.status
-    );
+    const summary = isPublicSourceResearch
+      ? { label: "NOT COMPANY-CONFIRMED", className: "status-warn" }
+      : window.VERQIVIA_VERIFICATION_STATE.deriveRecordState(
+          claims,
+          identity.revocation?.status
+        );
 
     const stateEl = $("#record-state");
     stateEl.textContent = summary.label;
