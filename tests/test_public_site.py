@@ -93,6 +93,21 @@ class PublicSiteSmokeTests(unittest.TestCase):
                         f"{path.name} references missing local asset: {target}",
                     )
 
+    def test_homepage_exposes_guarded_official_confirmation_option(self) -> None:
+        homepage = self.read("index.html")
+        script = (SITE / "assets/company-confirmation.js").read_text(encoding="utf-8")
+        config = self.read("config.js")
+        self.assertIn('id="official-confirmation-toggle"', homepage)
+        self.assertIn('id="company-confirmation-panel"', homepage)
+        self.assertIn('src="./assets/company-confirmation.js"', homepage)
+        self.assertIn("/v1/organization/domain-challenge", script)
+        self.assertIn("/v1/organization/domain-verify", script)
+        self.assertIn("domain control verified", script.lower())
+        self.assertIn("does not by itself certify the legal entity", script)
+        self.assertIn("if (!ENABLED || !API_BASE)", script)
+        self.assertIn("window.NOTHING_IDENTITY_CONTROL_ENABLED = false", config)
+        self.assertIn("No confirmation code has been issued", script)
+
     def test_public_pages_disclose_the_actual_prototype_boundary(self) -> None:
         homepage = self.read("index.html")
         commercial = self.read("commercial.html")

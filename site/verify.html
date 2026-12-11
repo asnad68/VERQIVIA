@@ -29,18 +29,23 @@
     </section>
 
     <form id="search-form" class="verify-form compact">
-      <label for="search-id">VERQIVIA ID</label>
+      <label for="search-id">Company name or VERQIVIA ID</label>
       <div class="input-row">
-        <input id="search-id" name="id" value="NTH-000001" 
+        <input id="search-id" name="id" value="SpaceX" list="record-suggestions"
                autocomplete="off" spellcheck="false">
         <button type="submit">Inspect</button>
       </div>
+      <datalist id="record-suggestions">
+        <option value="SpaceX" label="Public-source research record — not company-endorsed"></option>
+        <option value="NTH-000001" label="Synthetic signed protocol fixture"></option>
+        <option value="NTH-000002" label="Internal ID for the SpaceX public-source record"></option>
+      </datalist>
     </form>
 
     <div id="loading" class="panel">Loading verification record…</div>
     <div id="not-found" class="panel error-panel" hidden role="alert">
       <strong id="not-found-title">Record not found in the current source.</strong>
-      <p id="not-found-detail">Only synthetic demo identities are currently published.</p>
+      <p id="not-found-detail">Try SpaceX for the public-source research record or a VERQIVIA ID such as NTH-000001.</p>
       <button id="retry" type="button" class="secondary">Try again</button>
     </div>
 
@@ -109,7 +114,7 @@
   </main>
 
   <footer class="footer shell">
-    <span>VERQIVIA v0.1 · Prototype / Research · Independent project, not affiliated with Nothing Technology Limited.</span>
+    <span>VERQIVIA v0.1 · Prototype / Research · Independent project, not affiliated with SpaceX or any referenced organization.</span>
     <a href="./">← Back to VERQIVIA</a>
   </footer>
 

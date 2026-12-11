@@ -24,6 +24,68 @@
       "revocation": {
         "status": "NOT_REVOKED"
       }
+    },
+    {
+      "nothing_id": "NTH-000002",
+      "version": "0.1",
+      "subject": {
+        "name": "Space Exploration Technologies Corp.",
+        "type": "business",
+        "website": "https://www.spacex.com"
+      },
+      "claims": [
+        {
+          "claim_id": "CLM-000002",
+          "statement": "The SEC filing identifies the registrant as Space Exploration Technologies Corp. and lists Texas as its state of incorporation.",
+          "status": "SOURCE-VERIFIED",
+          "source": {
+            "type": "public_record",
+            "reference": "https://www.sec.gov/Archives/edgar/data/1181412/000162828026066880/spcx-20260930.htm",
+            "checked_at": "2026-12-11T00:00:00Z"
+          },
+          "authorization": {
+            "status": "NOT_CONFIRMED",
+            "method": "No direct SpaceX authorization or confirmation has been received."
+          },
+          "valid_from": "2026-12-11T00:00:00Z",
+          "valid_until": "2027-01-10T00:00:00Z"
+        },
+        {
+          "claim_id": "CLM-000003",
+          "statement": "An SEC-filed registration statement lists spacex.com as the company's website.",
+          "status": "SOURCE-VERIFIED",
+          "source": {
+            "type": "public_record",
+            "reference": "https://www.sec.gov/Archives/edgar/data/1181412/000162828026036936/spaceexplorationtechnologi.htm",
+            "checked_at": "2026-12-11T00:00:00Z"
+          },
+          "authorization": {
+            "status": "NOT_CONFIRMED",
+            "method": "No direct SpaceX authorization or confirmation has been received."
+          },
+          "valid_from": "2026-12-11T00:00:00Z",
+          "valid_until": "2027-01-10T00:00:00Z"
+        },
+        {
+          "claim_id": "CLM-000004",
+          "statement": "SpaceX's official investor-relations FAQ states that the company is headquartered in Starbase, Texas.",
+          "status": "SOURCE-VERIFIED",
+          "source": {
+            "type": "official_website",
+            "reference": "https://ir.spacex.com/faqs-and-contact/",
+            "checked_at": "2026-12-11T00:00:00Z"
+          },
+          "authorization": {
+            "status": "NOT_CONFIRMED",
+            "method": "No direct SpaceX authorization or confirmation has been received."
+          },
+          "valid_from": "2026-12-11T00:00:00Z",
+          "valid_until": "2027-01-10T00:00:00Z"
+        }
+      ],
+      "revocation": {
+        "status": "NOT_REVOKED"
+      }
     }
   ],
   "evidence": [
@@ -42,6 +104,54 @@
         "method": "none"
       },
       "notes": "Synthetic fixture only; not evidence about a real organization."
+    },
+    {
+      "evidence_id": "EVD-000002",
+      "version": "0.1",
+      "type": "public_record",
+      "source": {
+        "reference": "https://www.sec.gov/Archives/edgar/data/1181412/000162828026066880/spcx-20260930.htm",
+        "title": "Space Exploration Technologies Corp. — Form 10-Q for the quarter ended September 30, 2026",
+        "publisher": "U.S. Securities and Exchange Commission",
+        "accessed_at": "2026-12-11T00:00:00Z"
+      },
+      "collected_at": "2026-12-11T00:00:00Z",
+      "integrity": {
+        "method": "none"
+      },
+      "notes": "SEC-hosted public filing reference. This record does not include an immutable capture or cryptographic digest of the filing contents."
+    },
+    {
+      "evidence_id": "EVD-000003",
+      "version": "0.1",
+      "type": "public_record",
+      "source": {
+        "reference": "https://www.sec.gov/Archives/edgar/data/1181412/000162828026036936/spaceexplorationtechnologi.htm",
+        "title": "Space Exploration Technologies Corp. — SEC-filed Form S-1 registration statement",
+        "publisher": "U.S. Securities and Exchange Commission",
+        "accessed_at": "2026-12-11T00:00:00Z"
+      },
+      "collected_at": "2026-12-11T00:00:00Z",
+      "integrity": {
+        "method": "none"
+      },
+      "notes": "SEC-hosted public filing reference used to check the website stated in the filing; it is not a proof of live DNS/domain control."
+    },
+    {
+      "evidence_id": "EVD-000004",
+      "version": "0.1",
+      "type": "web_page",
+      "source": {
+        "reference": "https://ir.spacex.com/faqs-and-contact/",
+        "title": "SpaceX FAQs and Contact — General Corporate",
+        "publisher": "SpaceX",
+        "accessed_at": "2026-12-11T00:00:00Z"
+      },
+      "collected_at": "2026-12-11T00:00:00Z",
+      "integrity": {
+        "method": "none"
+      },
+      "notes": "Official public webpage reference. The page was not signed by SpaceX for VERQIVIA and does not amount to endorsement or authorization of this record."
     }
   ],
   "verification_events": [
@@ -66,6 +176,76 @@
         "status": "SOURCE-VERIFIED",
         "scope": "The example claim is supported by the referenced example source for this synthetic fixture only.",
         "reason": "Example event for protocol testing."
+      }
+    },
+    {
+      "event_id": "VER-000002",
+      "version": "0.1",
+      "occurred_at": "2026-12-11T00:00:00Z",
+      "subject": "NTH-000002",
+      "claim_id": "CLM-000002",
+      "procedure": {
+        "id": "NOTHING-BASIC-SOURCE-CHECK",
+        "version": "0.1"
+      },
+      "verifier": {
+        "type": "hybrid",
+        "identifier": "VERQIVIA independent public-source review; not company-authorized"
+      },
+      "evidence": [
+        "EVD-000002"
+      ],
+      "result": {
+        "status": "SOURCE-VERIFIED",
+        "scope": "The cited SEC Form 10-Q names the registrant as Space Exploration Technologies Corp. and lists Texas as its state of incorporation. This verifies what the filing states within this scope; it does not prove SpaceX approved, issued, or endorsed this VERQIVIA record.",
+        "reason": "The public SEC filing was checked as evidence. No direct confirmation from an authorized SpaceX representative was obtained."
+      }
+    },
+    {
+      "event_id": "VER-000003",
+      "version": "0.1",
+      "occurred_at": "2026-12-11T00:00:00Z",
+      "subject": "NTH-000002",
+      "claim_id": "CLM-000003",
+      "procedure": {
+        "id": "NOTHING-BASIC-SOURCE-CHECK",
+        "version": "0.1"
+      },
+      "verifier": {
+        "type": "hybrid",
+        "identifier": "VERQIVIA independent public-source review; not company-authorized"
+      },
+      "evidence": [
+        "EVD-000003"
+      ],
+      "result": {
+        "status": "SOURCE-VERIFIED",
+        "scope": "The cited SEC-filed registration statement lists spacex.com as the company's website. This is a source-backed statement about the filing, not a DNS/domain-control proof.",
+        "reason": "The website reference was checked in the SEC-filed registration statement. No domain-control challenge was performed."
+      }
+    },
+    {
+      "event_id": "VER-000004",
+      "version": "0.1",
+      "occurred_at": "2026-12-11T00:00:00Z",
+      "subject": "NTH-000002",
+      "claim_id": "CLM-000004",
+      "procedure": {
+        "id": "NOTHING-BASIC-SOURCE-CHECK",
+        "version": "0.1"
+      },
+      "verifier": {
+        "type": "hybrid",
+        "identifier": "VERQIVIA independent public-source review; not company-authorized"
+      },
+      "evidence": [
+        "EVD-000004",
+        "EVD-000002"
+      ],
+      "result": {
+        "status": "SOURCE-VERIFIED",
+        "scope": "The official SpaceX FAQ states that the company is headquartered in Starbase, Texas, and the SEC filing lists a principal executive office in Starbase, Texas. This source review does not establish domain control or representational authority.",
+        "reason": "The public SpaceX FAQ and SEC filing were cross-checked. No company-issued or company-signed confirmation of this VERQIVIA record has been received."
       }
     }
   ],
@@ -154,5 +334,18 @@
         "notes": "Proves control of the challenged DNS record at the check time only. It does not establish legal ownership, trademark rights, financial standing or permanent domain control."
       }
     ]
+  },
+  "record_metadata": {
+    "NTH-000001": {
+      "classification": "signed_synthetic_demo",
+      "display_name": "Synthetic VERQIVIA identity fixture",
+      "profile_url": "./data/portable-profile-demo.json"
+    },
+    "NTH-000002": {
+      "classification": "public_source_research",
+      "display_name": "SpaceX",
+      "profile_url": "./data/spacex-public-profile.json",
+      "notice": "PUBLIC-SOURCE RESEARCH — NOT SPACEX-ISSUED OR ENDORSED. This independent VERQIVIA demonstration is not issued, signed, approved, endorsed, or authorized by SpaceX. SOURCE-VERIFIED means only that each stated claim was checked against the public sources linked in this record and within its stated scope. No DNS/domain-control challenge was run, and no SpaceX representative confirmed this record. The 30-day window measures review freshness only; it is not a statement of legal validity or a guarantee of continuing company status."
+    }
   }
 }

@@ -1,0 +1,87 @@
+{
+  "profile_type": "VERQIVIA-PORTABLE-VERIFICATION-PROFILE",
+  "profile_version": "0.2-draft",
+  "verqivia_id": "NTH-000002",
+  "subject": {
+    "name": "Space Exploration Technologies Corp.",
+    "type": "business",
+    "website": "https://www.spacex.com"
+  },
+  "status": "ACTIVE",
+  "identifiers": [
+    {
+      "system": "SEC CIK",
+      "value": "0001181412",
+      "uri": "https://www.sec.gov/edgar/browse/?CIK=1181412&owner=exclude&action=getcompany",
+      "role": "SEC registrant identifier"
+    }
+  ],
+  "domains": [],
+  "claims": [
+    {
+      "claim_id": "CLM-000002",
+      "statement": "The SEC filing identifies the registrant as Space Exploration Technologies Corp. and lists Texas as its state of incorporation.",
+      "status": "SOURCE-VERIFIED",
+      "current_event_id": "VER-000002",
+      "scope": "The cited SEC Form 10-Q was checked for the registrant name and state of incorporation; this does not prove endorsement or authorization of VERQIVIA.",
+      "evidence_ids": [
+        "EVD-000002"
+      ],
+      "valid_from": "2026-12-11T00:00:00Z",
+      "valid_until": "2027-01-10T00:00:00Z",
+      "validity": {
+        "state": "CURRENT",
+        "evaluated_at": "2026-12-11T00:00:00Z",
+        "valid_from": "2026-12-11T00:00:00Z",
+        "valid_until": "2027-01-10T00:00:00Z"
+      }
+    },
+    {
+      "claim_id": "CLM-000003",
+      "statement": "An SEC-filed registration statement lists spacex.com as the company's website.",
+      "status": "SOURCE-VERIFIED",
+      "current_event_id": "VER-000003",
+      "scope": "This confirms the statement in the cited SEC filing only; it is not a live DNS/domain-control proof.",
+      "evidence_ids": [
+        "EVD-000003"
+      ],
+      "valid_from": "2026-12-11T00:00:00Z",
+      "valid_until": "2027-01-10T00:00:00Z",
+      "validity": {
+        "state": "CURRENT",
+        "evaluated_at": "2026-12-11T00:00:00Z",
+        "valid_from": "2026-12-11T00:00:00Z",
+        "valid_until": "2027-01-10T00:00:00Z"
+      }
+    },
+    {
+      "claim_id": "CLM-000004",
+      "statement": "SpaceX's official investor-relations FAQ states that the company is headquartered in Starbase, Texas.",
+      "status": "SOURCE-VERIFIED",
+      "current_event_id": "VER-000004",
+      "scope": "The official FAQ and cited SEC filing were checked for this statement; no domain control or company authorization is implied.",
+      "evidence_ids": [
+        "EVD-000004",
+        "EVD-000002"
+      ],
+      "valid_from": "2026-12-11T00:00:00Z",
+      "valid_until": "2027-01-10T00:00:00Z",
+      "validity": {
+        "state": "CURRENT",
+        "evaluated_at": "2026-12-11T00:00:00Z",
+        "valid_from": "2026-12-11T00:00:00Z",
+        "valid_until": "2027-01-10T00:00:00Z"
+      }
+    }
+  ],
+  "relationships": [],
+  "verification": {
+    "resolution_version": "0.1",
+    "verification_event_count": 3,
+    "evidence_count": 3
+  },
+  "links": {
+    "verify": "https://asnad68.github.io/VERQIVIA/verify.html?id=SpaceX"
+  },
+  "disclaimer": "Independent public-source research record. SpaceX has not issued, signed, approved, endorsed, or authorized this record. SOURCE-VERIFIED applies only to the stated claims and cited public sources checked on 2026-12-11. This profile does not prove live domain control, representational authority, or SpaceX endorsement. No SpaceX-issued cryptographic proof is published."
+}

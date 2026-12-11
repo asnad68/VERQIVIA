@@ -6,6 +6,23 @@
   const DEMO_ISSUER_REGISTRY_URLS = ["./data/demo-issuer-registry.json?v=2", "./data/demo-issuer-registry.json"];
   const API_BASE = String(window.NOTHING_API_BASE || "").replace(/\/$/, "");
   const ID_PATTERN = /^NTH-[0-9]{6}$/;
+  const PUBLIC_SOURCE_ALIASES = Object.freeze({
+    "SPACEX": "NTH-000002",
+    "SPACE EXPLORATION TECHNOLOGIES CORP": "NTH-000002",
+    "SPACE EXPLORATION TECHNOLOGIES": "NTH-000002"
+  });
+
+  function resolveRequestedRecord(value) {
+    const input = String(value ?? "").trim();
+    const normalized = input.toUpperCase();
+    if (PUBLIC_SOURCE_ALIASES[normalized]) {
+      return { id: PUBLIC_SOURCE_ALIASES[normalized], input: "SpaceX" };
+    }
+    if (ID_PATTERN.test(normalized)) {
+      return { id: normalized, input: normalized };
+    }
+    return { id: null, input };
+  }
 
   const $ = (selector) => document.querySelector(selector);
 
@@ -77,6 +94,7 @@
       events,
       evidence,
       procedures: bundle.procedure_registry?.procedures || [],
+      recordMetadata: bundle.record_metadata?.[nothingId] || { classification: "signed_synthetic_demo" },
       metadata: {
         api_version: "demo",
         protocol_version: bundle.bundle_version || "0.1"
@@ -195,6 +213,15 @@
     if (!record) return null;
 
     const diagnostics = { proofLoaded: false, registryLoaded: false, warnings: [] };
+
+    // A public-source record must never inherit the cryptographic proof for the
+    // unrelated synthetic NTH-000001 fixture.
+    if (record.recordMetadata?.classification === "public_source_research") {
+      record.proof = null;
+      record.issuerRegistry = null;
+      record.diagnostics = diagnostics;
+      return record;
+    }
 
     try {
       const proofResponse = await fetch(DEMO_PROOF_URL, { cache: "no-store" });
@@ -465,6 +492,8 @@
   async function render(record) {
     const identity = record.identity;
     const events = record.events;
+    const recordMetadata = record.recordMetadata || {};
+    const isPublicSourceResearch = recordMetadata.classification === "public_source_research";
     const evidenceById = new Map(
       record.evidence.map((item) => [item.evidence_id || item.id, item])
     );
@@ -482,22 +511,25 @@
       (identity.subject?.type || "unknown type").replaceAll("_", " ");
 
     const claims = identity.claims || [];
-    const summary = window.VERQIVIA_VERIFICATION_STATE.deriveRecordState(
-      claims,
-      identity.revocation?.status
-    );
+    const summary = isPublicSourceResearch
+      ? { label: "NOT COMPANY-CONFIRMED", className: "status-warn" }
+      : window.VERQIVIA_VERIFICATION_STATE.deriveRecordState(
+          claims,
+          identity.revocation?.status
+        );
 
     const stateEl = $("#record-state");
     stateEl.textContent = summary.label;
     stateEl.className = "status " + summary.className;
 
     const badge = $("#data-mode");
-    badge.textContent =
-      record.liveError
+    badge.textContent = isPublicSourceResearch
+      ? "PUBLIC-SOURCE RESEARCH"
+      : record.liveError
         ? "DEMO FALLBACK"
         : record.mode === "live"
           ? "LIVE API"
-          : "DEMO DATA";
+          : "SIGNED SYNTHETIC DEMO";
 
     const mismatches = record.mode === "demo"
       ? claims.filter((claim) => {
@@ -534,14 +566,14 @@
         const currentStatus = eventStatus || claim.status || claim.recorded_status || "UNKNOWN";
         const recordedStatus = claim.recorded_status || claim.status || "UNKNOWN";
         const evidenceIds = event?.evidence || event?.evidence_ids || [];
-        const validity = claim.validity || { state: "NOT_TIME_BOUNDED" };
-        const validityState = validity.state || "NOT_TIME_BOUNDED";
+        const validityState = window.VERQIVIA_VERIFICATION_STATE.deriveValidityState(claim);
         const claimBadge = window.VERQIVIA_VERIFICATION_STATE.deriveClaimStatusBadge(
           currentStatus,
           validityState
         );
-        const validUntil = validity.valid_until
-          ? `<span>Valid until: ${escapeHtml(formatDate(validity.valid_until))}</span>`
+        const reviewEnd = claim.valid_until || claim.validity?.valid_until;
+        const validUntil = reviewEnd
+          ? `<span>Review window ends: ${escapeHtml(formatDate(reviewEnd))}</span>`
           : "";
 
         return `
@@ -580,7 +612,15 @@
         );
         const evidenceNames = (event.evidence || []).map((id) => {
           const item = evidenceById.get(id);
-          return item ? `${id} — ${item.type}` : id;
+          const label = `${id} — ${item?.source?.title || item?.type || "evidence"}`;
+          let safeUrl = "";
+          try {
+            const parsedUrl = new URL(item?.source?.reference || "");
+            if (parsedUrl.protocol === "https:") safeUrl = parsedUrl.href;
+          } catch {}
+          return safeUrl
+            ? `<a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}</a>`
+            : escapeHtml(label);
         });
 
         return `
@@ -606,9 +646,7 @@
                 <span>Verifier: ${escapeHtml(
                   event.verifier?.type || "not specified"
                 )}</span>
-                <span>Evidence: ${escapeHtml(
-                  evidenceNames.join("; ") || "none"
-                )}</span>
+                <span>Evidence: ${evidenceNames.join("; ") || "none"}</span>
                 ${event.supersedes
                   ? `<span>Supersedes: ${escapeHtml(
                       event.supersedes
@@ -628,6 +666,7 @@
     $("#raw-json").textContent = JSON.stringify(
       {
         identity,
+        record_metadata: recordMetadata,
         verification_events: events,
         evidence: record.evidence,
         procedures: record.procedures,
@@ -637,8 +676,12 @@
       2
     );
 
-    const proofResult =
-      record.mode === "demo"
+    const proofResult = isPublicSourceResearch
+      ? {
+          state: "UNAVAILABLE",
+          reason: "No SpaceX-issued or SpaceX-authorized cryptographic proof is published for this record. Public-source claims do not establish SpaceX endorsement, representational authority, or live domain control."
+        }
+      : record.mode === "demo"
         ? await verifyDemoProof(record)
         : record.proofVerification || {
             state: "UNAVAILABLE",
@@ -652,11 +695,18 @@
       profileLink.href =
         record.mode === "live" && API_BASE
           ? API_BASE + "/v1/identity/" + encodeURIComponent(record.nothingId) + "/profile"
-          : "./data/portable-profile-demo.json";
+          : recordMetadata.profile_url || "./data/portable-profile-demo.json";
     }
 
     const sourceNote = $("#source-note");
-    if (record.liveError) {
+    if (isPublicSourceResearch) {
+      sourceNote.hidden = false;
+      sourceNote.textContent = recordMetadata.notice ||
+        "Independent public-source research record; not issued, signed, approved, endorsed, or authorized by SpaceX.";
+      if (record.liveError) {
+        sourceNote.textContent += " The live API was unavailable; the page is displaying the static public-source research record.";
+      }
+    } else if (record.liveError) {
       sourceNote.hidden = false;
       sourceNote.textContent =
         "Live API was unavailable, so this page is showing the synthetic demo record instead. " +
@@ -675,26 +725,35 @@
   }
 
   async function load() {
-    const requested =
-      new URLSearchParams(window.location.search).get("id") ||
-      "NTH-000001";
-    const nothingId = requested.trim().toUpperCase();
+    const requested = new URLSearchParams(window.location.search).get("id") || "SpaceX";
+    const resolved = resolveRequestedRecord(requested);
+    const nothingId = resolved.id;
 
-    $("#search-id").value = nothingId;
+    $("#search-id").value = resolved.input;
 
-    if (!ID_PATTERN.test(nothingId)) {
-      $("#not-found-title").textContent = "Invalid VERQIVIA ID.";
-      $("#not-found-detail").textContent = "Use an ID in the form NTH-XXXXXX.";
+    if (!nothingId) {
+      $("#not-found-title").textContent = "Record name or ID not recognized.";
+      $("#not-found-detail").textContent =
+        "Use SpaceX for the public-source research record or a VERQIVIA ID such as NTH-000001.";
       $("#retry").hidden = true;
       showState({ loading: false, result: false, notFound: true });
       return;
     }
 
     $("#retry").hidden = false;
-
     showState({ loading: true, result: false, notFound: false });
 
     try {
+      // Keep the SpaceX public-source record on its dedicated static path. This
+      // avoids collisions with live API identifiers and prevents borrowing the
+      // proof that belongs only to the synthetic NTH-000001 demo.
+      if (nothingId === "NTH-000002") {
+        const publicSourceRecord = await loadDemo(nothingId);
+        if (!publicSourceRecord) throw new Error("The SpaceX public-source research record is not available.");
+        await render(publicSourceRecord);
+        return;
+      }
+
       if (API_BASE) {
         try {
           await render(await loadLive(nothingId));
@@ -716,7 +775,7 @@
       if (!demo) {
         $("#not-found-title").textContent = "Record not found in the current demo.";
         $("#not-found-detail").textContent =
-          "Only synthetic demo identities are currently published.";
+          "Try SpaceX for the public-source research record or NTH-000001 for the signed synthetic fixture.";
         showState({ loading: false, result: false, notFound: true });
         return;
       }
@@ -748,7 +807,7 @@
 
   $("#search-form")?.addEventListener("submit", (event) => {
     event.preventDefault();
-    const id = $("#search-id").value.trim().toUpperCase();
+    const id = $("#search-id").value.trim();
     window.history.replaceState(
       {},
       "",
