@@ -34,16 +34,20 @@
       <h1>One identity.<br>Many proofs.<br>Inspect with context.</h1>
       <p class="lead">VERQIVIA is an experimental, portable verification layer for selected business identity claims and brand relationships. It is designed to make evidence, scope, freshness, expiry and revocation easier for people and software to inspect.</p>
       <div class="input-row hero-action-row--narrow">
-        <a class="button" href="./verify.html?id=NTH-000001">Explore the demo</a>
+        <a class="button" href="./verify.html?id=SpaceX">Explore the SpaceX public-source demo</a>
         <a class="button secondary" href="./register.html">Prepare a pilot draft →</a>
       </div>
       <form class="verify-form" action="./verify.html" method="get">
-        <label for="nothing-id">VERQIVIA demo ID</label>
+        <label for="nothing-id">Company name or VERQIVIA ID</label>
         <div class="input-row">
-          <input id="nothing-id" name="id" value="NTH-000001" pattern="NTH-[0-9]{6}" autocomplete="off" spellcheck="false" aria-describedby="demo-note">
+          <input id="nothing-id" name="id" value="SpaceX" list="record-suggestions" autocomplete="off" spellcheck="false" aria-describedby="demo-note">
           <button type="submit">Inspect record</button>
         </div>
-        <p id="demo-note" class="note">This public site displays synthetic demo data. It does not certify a real company or issue official identity records.</p>
+        <datalist id="record-suggestions">
+          <option value="SpaceX" label="Public-source research record — not company-endorsed"></option>
+          <option value="NTH-000001" label="Synthetic signed protocol fixture"></option>
+        </datalist>
+        <p id="demo-note" class="note">The public demo includes synthetic demo data and an independently prepared public-source research record for SpaceX. SpaceX has not issued, signed, approved, endorsed, or authorized that record. Review each claim and its sources; this is not a SpaceX-issued certificate.</p>
       </form>
     </section>
     <section class="demo shell">
@@ -82,7 +86,7 @@
     </section>
   </main>
   <footer class="footer shell">
-    <span>VERQIVIA · Experimental prototype / controlled-pilot preparation · Independent project, not affiliated with Nothing Technology Limited.</span>
+    <span>VERQIVIA · Experimental prototype · Independent project, not affiliated with SpaceX or any referenced organization.</span>
     <span><a href="./privacy.html">Privacy</a> · <a href="./terms.html">Terms</a> · <a href="./security.html">Security</a> · ◇ Inspect the evidence, not just the badge.</span>
   </footer>
 </body>
