@@ -92,7 +92,7 @@
 
     if (!ENABLED || !API_BASE) {
       message(
-        "Not enabled yet: this deployment has official organization verification switched off. No confirmation code has been issued, and the record will not be marked company-confirmed. This checkbox is only a request to begin the process."
+        "The advanced DNS domain-control check is not enabled on this deployment. No confirmation code has been issued, and no challenge has been issued. Use the no-DNS claim-review panel on the public record page to prepare a manual response; that response is not an automatic company confirmation."
       );
       return;
     }

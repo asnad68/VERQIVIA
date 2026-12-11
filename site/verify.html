@@ -98,6 +98,28 @@
       </div>
       <div id="claims" class="claim-grid"></div>
 
+      <section id="company-review-panel" class="panel company-review-panel" hidden aria-labelledby="company-review-heading">
+        <div class="eyebrow">FOR ORGANIZATION REPRESENTATIVES</div>
+        <h2 id="company-review-heading">Review these claims — no DNS changes required</h2>
+        <p class="note">You can confirm individual statements, suggest corrections, or say that you cannot confirm them. This is a simple manual review route; it does not require DNS access, a wallet, or a new account.</p>
+        <div id="company-review-claims" class="company-review-claims"></div>
+        <div class="company-review-reviewer">
+          <label for="company-review-name">Your name</label>
+          <input id="company-review-name" type="text" maxlength="120" autocomplete="name" placeholder="Full name">
+          <label for="company-review-role">Your role or function</label>
+          <input id="company-review-role" type="text" maxlength="120" autocomplete="organization-title" placeholder="For example, Corporate Communications">
+          <label class="company-review-authority" for="company-review-authorized">
+            <input id="company-review-authorized" type="checkbox">
+            <span>I am authorized by this organization to confirm or request corrections to the statements I have selected.</span>
+          </label>
+          <button id="company-review-generate" type="button">Prepare review response</button>
+          <p id="company-review-status" class="note" role="status" aria-live="polite"></p>
+          <textarea id="company-review-response" class="company-review-response" rows="16" readonly hidden aria-label="Prepared company review response"></textarea>
+          <button id="company-review-copy" type="button" class="secondary" hidden>Copy response text</button>
+        </div>
+        <p class="note">Nothing is sent or changed automatically. Copy the prepared text and reply to the original review invitation. VERQIVIA must independently validate the sender and their authority before changing any public confirmation status. A review response is not an endorsement of VERQIVIA.</p>
+      </section>
+
       <div class="section-heading">
         <div>
           <div class="eyebrow">VERIFICATION TIMELINE</div>
@@ -120,6 +142,7 @@
 
   <script src="./config.js"></script>
   <script src="./assets/verification-state.js?v=20261129-summary1" defer></script>
+  <script src="./assets/company-review.js?v=20261212-manual-review1" defer></script>
   <script src="./assets/app.js?v=20261211-company-confirmation1" defer></script>
 </body>
 </html>

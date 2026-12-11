@@ -52,9 +52,24 @@ If email is used as part of the proof, validate aligned SPF/DKIM/DMARC results a
 
 The public evidence record should expose at least: organization identity, exact claim(s) confirmed, confirmation method, verification event ID, timestamp, expiry or review date, current status, and a tamper-evident reference/hash to the evidence. Never publish an employee's full email address, signature block, phone number or private correspondence without a clear need and appropriate permission.
 
+## Low-friction claim review (current public UI)
+
+The public record page now offers a no-DNS manual review path for public-source research records:
+
+1. Open the record and inspect the cited claims and source links.
+2. For each claim, choose **Confirm as written**, **Request a correction**, or **Unable to confirm**.
+3. Enter the reviewer's name and role. A reviewer who confirms or corrects claims must self-declare authority to do so.
+4. Prepare and copy a structured response, then send it by replying to the original invitation email or another separately agreed official contact route.
+
+This route does not require the company to edit DNS, connect a wallet, create an account, or use a VERQIVIA login. It is intentionally a **manual response preparation tool**, not an automated submission channel. It does not send an email, store the response on the server, or change the public record. The reviewer must send the prepared text to the requester.
+
+VERQIVIA must independently validate the sender's official-domain identity and the reviewer's authority before publishing a scoped company-confirmed event. A self-declared checkbox is not proof of authority. Until validation is complete, the response remains `RESPONSE_RECEIVED_UNVERIFIED` and the public record must not turn green.
+
+The advanced DNS TXT challenge remains available for an organization's DNS administrator. It proves control of the challenged domain at a point in time; it does not prove that the reviewer is authorized, validate the truth of every statement, or express company endorsement.
+
 ## Current prototype limitation
 
-The current public site is hosted on GitHub Pages. Its organization-verification API base is empty and the feature flag is disabled. Therefore no real confirmation email is sent from the public site today. Production outreach requires a separately deployed backend, authenticated administrative controls, a delivery provider, secrets management, database/queue, monitoring and tests before the UI can truthfully report `SENT` or `COMPANY_CONFIRMED`.
+The current public site is hosted on GitHub Pages. Its organization-verification API base is empty and the feature flag is disabled. The new manual claim-review tool only prepares text for the company representative to send back; it does not transmit or store a response. No confirmation email is sent from the public site today. Production automated outreach and response capture require a separately deployed backend, authenticated administrative controls, a delivery provider, secrets management, persistent storage, monitoring and tests before the UI can truthfully report `SENT` or `COMPANY_CONFIRMED`.
 
 ## Release acceptance checks
 

@@ -51,11 +51,11 @@
         <div class="confirmation-request">
           <label class="confirmation-toggle" for="official-confirmation-toggle">
             <input id="official-confirmation-toggle" type="checkbox" aria-controls="company-confirmation-panel">
-            <span>Start official organization confirmation <span class="muted">(authorized company representatives only)</span></span>
+            <span>Advanced: verify domain control with DNS TXT <span class="muted">(DNS administrators only)</span></span>
           </label>
-          <p class="note">Checking this box does not verify a company. The authorized organization must publish a short-lived, server-issued TXT challenge under its own domain; VERQIVIA then checks the public DNS record.</p>
+          <p class="note">This advanced option requires access to the organization’s DNS settings. It proves control of the domain at the time of the check only; it does not confirm the claims, legal authority, or company endorsement. A simpler claim-by-claim review with no DNS changes is available on the public record page.</p>
           <div id="company-confirmation-panel" class="panel confirmation-panel" hidden aria-live="polite">
-            <strong>Official confirmation workflow</strong>
+            <strong>Advanced DNS domain-control check</strong>
             <p id="company-confirmation-status" class="note">Preparing the domain-control challenge…</p>
             <div id="company-confirmation-code" hidden>
               <p class="note">Domain</p>
