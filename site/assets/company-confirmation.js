@@ -92,7 +92,7 @@
 
     if (!ENABLED || !API_BASE) {
       message(
-        "The advanced DNS domain-control check is not enabled on this deployment. No challenge has been issued. Use the no-DNS claim-review panel on the public record page to prepare a manual response; that response is not an automatic company confirmation."
+        "The advanced DNS domain-control check is not enabled on this deployment. No confirmation code has been issued, and no challenge has been issued. Use the no-DNS claim-review panel on the public record page to prepare a manual response; that response is not an automatic company confirmation."
       );
       return;
     }
