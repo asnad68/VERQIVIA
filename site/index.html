@@ -48,6 +48,29 @@
           <option value="NTH-000001" label="Synthetic signed protocol fixture"></option>
         </datalist>
         <p id="demo-note" class="note">The public demo includes synthetic demo data and an independently prepared public-source research record for SpaceX. SpaceX has not issued, signed, approved, endorsed, or authorized that record. Review each claim and its sources; this is not a SpaceX-issued certificate.</p>
+        <div class="confirmation-request">
+          <label class="confirmation-toggle" for="official-confirmation-toggle">
+            <input id="official-confirmation-toggle" type="checkbox" aria-controls="company-confirmation-panel">
+            <span>Start official organization confirmation <span class="muted">(authorized company representatives only)</span></span>
+          </label>
+          <p class="note">Checking this box does not verify a company. The authorized organization must publish a short-lived, server-issued TXT challenge under its own domain; VERQIVIA then checks the public DNS record.</p>
+          <div id="company-confirmation-panel" class="panel confirmation-panel" hidden aria-live="polite">
+            <strong>Official confirmation workflow</strong>
+            <p id="company-confirmation-status" class="note">Preparing the domain-control challenge…</p>
+            <div id="company-confirmation-code" hidden>
+              <p class="note">Domain</p>
+              <code id="company-confirmation-domain"></code>
+              <p class="note">DNS TXT record name</p>
+              <code id="company-confirmation-record-name"></code>
+              <p class="note">DNS TXT value — publish the exact value shown</p>
+              <code id="company-confirmation-record-value"></code>
+              <div class="input-row confirmation-actions">
+                <button id="verify-domain-control" type="button" disabled>Check published TXT record</button>
+              </div>
+            </div>
+            <p id="company-confirmation-result" class="note" role="status" hidden></p>
+          </div>
+        </div>
       </form>
     </section>
     <section class="demo shell">
@@ -89,5 +112,7 @@
     <span>VERQIVIA · Experimental prototype · Independent project, not affiliated with SpaceX or any referenced organization.</span>
     <span><a href="./privacy.html">Privacy</a> · <a href="./terms.html">Terms</a> · <a href="./security.html">Security</a> · ◇ Inspect the evidence, not just the badge.</span>
   </footer>
+  <script src="./config.js"></script>
+  <script src="./assets/company-confirmation.js" defer></script>
 </body>
 </html>
