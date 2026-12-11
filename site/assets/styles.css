@@ -161,6 +161,61 @@ button, .button {
 
 .note { font-size: .84rem; margin-top: 9px; }
 
+.confirmation-request {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.confirmation-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  cursor: pointer;
+  font-size: .92rem;
+  font-weight: 750;
+  line-height: 1.45;
+}
+
+.confirmation-toggle input[type="checkbox"] {
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+  min-width: 18px;
+  margin: 3px 0 0;
+  accent-color: var(--ink);
+}
+
+.confirmation-toggle .muted {
+  font-size: .86rem;
+  font-weight: 500;
+}
+
+.confirmation-panel {
+  margin-top: 14px;
+  padding: 18px;
+}
+
+.confirmation-panel code {
+  display: block;
+  margin-top: 6px;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--paper);
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: .82rem;
+}
+
+.confirmation-actions { margin-top: 15px; }
+.confirmation-actions button { flex: 0 0 auto; }
+
+.confirmation-panel [role="status"] {
+  line-height: 1.5;
+}
+
 .feature-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
