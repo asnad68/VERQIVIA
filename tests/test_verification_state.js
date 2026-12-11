@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { deriveRecordState, deriveClaimStatusBadge } = require("../site/assets/verification-state.js");
+const { deriveRecordState, deriveClaimStatusBadge, deriveValidityState } = require("../site/assets/verification-state.js");
 
 const verifiedClaim = (validityState, status = "SOURCE-VERIFIED") => ({
   status: "SELF-CLAIMED",
@@ -76,4 +76,19 @@ test("verified claim within its validity window retains a positive badge", () =>
     deriveClaimStatusBadge("SOURCE-VERIFIED", "CURRENT"),
     { label: "SOURCE-VERIFIED", className: "status-ok" }
   );
+});
+
+
+test("domain-controlled source claims derive current, future, and expired state from their review window", () => {
+  const claim = {
+    valid_from: "2026-12-11T00:00:00Z",
+    valid_until: "2027-01-10T00:00:00Z"
+  };
+  assert.equal(deriveValidityState(claim, new Date("2026-12-15T00:00:00Z")), "CURRENT");
+  assert.equal(deriveValidityState(claim, new Date("2026-12-01T00:00:00Z")), "NOT_YET_VALID");
+  assert.equal(deriveValidityState(claim, new Date("2027-01-10T00:00:00Z")), "EXPIRED");
+});
+
+test("source claims without a bounded review window do not imply freshness", () => {
+  assert.equal(deriveValidityState({ status: "SOURCE-VERIFIED" }, new Date("2026-12-15T00:00:00Z")), "NOT_TIME_BOUNDED");
 });
