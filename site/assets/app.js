@@ -564,14 +564,14 @@
         const currentStatus = eventStatus || claim.status || claim.recorded_status || "UNKNOWN";
         const recordedStatus = claim.recorded_status || claim.status || "UNKNOWN";
         const evidenceIds = event?.evidence || event?.evidence_ids || [];
-        const validity = claim.validity || { state: "NOT_TIME_BOUNDED" };
-        const validityState = validity.state || "NOT_TIME_BOUNDED";
+        const validityState = window.VERQIVIA_VERIFICATION_STATE.deriveValidityState(claim);
         const claimBadge = window.VERQIVIA_VERIFICATION_STATE.deriveClaimStatusBadge(
           currentStatus,
           validityState
         );
-        const validUntil = validity.valid_until
-          ? `<span>Valid until: ${escapeHtml(formatDate(validity.valid_until))}</span>`
+        const reviewEnd = claim.valid_until || claim.validity?.valid_until;
+        const validUntil = reviewEnd
+          ? `<span>Review window ends: ${escapeHtml(formatDate(reviewEnd))}</span>`
           : "";
 
         return `
