@@ -133,6 +133,16 @@ def main() -> int:
             f"{api_registry_proof_result['reason']}"
         )
 
+    enrollment_dockerfile = (ROOT / "Dockerfile.enrollment").read_text(encoding="utf-8")
+    enrollment_gateway = (ROOT / "src/nothing_enrollment_gateway.py").read_text(encoding="utf-8")
+    if "PORT = int(os.getenv(\"PORT\") or os.getenv(\"NOTHING_ENROLLMENT_API_PORT\", \"8090\"))" not in enrollment_gateway:
+        raise AssertionError("enrollment gateway must prefer Render's PORT with a local fallback")
+    for required_port_setting in ("PORT=10000", "EXPOSE 10000", "127.0.0.1:10000/readyz"):
+        if required_port_setting not in enrollment_dockerfile:
+            raise AssertionError(f"enrollment Dockerfile is missing Render port setting: {required_port_setting}")
+    if "NOTHING_ENROLLMENT_API_PORT" in render_text:
+        raise AssertionError("free Render Blueprint must not override the platform-managed PORT")
+
     dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
     for required_path in ("COPY trust ./trust", "COPY site/data ./site/data"):
         if required_path not in dockerfile:
