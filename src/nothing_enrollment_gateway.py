@@ -57,7 +57,7 @@ from src.nothing_identity_control import (
 )
 
 HOST = os.getenv("NOTHING_ENROLLMENT_API_HOST", "0.0.0.0")
-PORT = int(os.getenv("NOTHING_ENROLLMENT_API_PORT", os.getenv("PORT", "8090")))
+PORT = int(os.getenv("PORT", os.getenv("NOTHING_ENROLLMENT_API_PORT", "8090")) )
 ENABLED = os.getenv("NOTHING_ENROLLMENT_ENABLED", "false").lower() in {"1", "true", "yes"}
 PLAN_CODE = os.getenv("NOTHING_ENROLLMENT_PLAN_CODE", "business-registration").strip()
 PRICE_ID = os.getenv("NOTHING_ENROLLMENT_PRICE_ID", "").strip()
