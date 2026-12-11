@@ -1,77 +1,48 @@
-# VERQIVIA deployment blueprint
-# This file prepares the production topology; applying it still requires
-# an authorized Render workspace and real external authentication settings.
-
+# VERQIVIA free-tier pilot deployment.
+# One public enrollment gateway only; no paid Render database or extra services.
+# Provision an external Supabase PostgreSQL project before the first successful
+# readiness check. See docs/FREE-TIER-DEPLOYMENT.md.
 services:
   - type: web
-    name: verqivia-api
+    name: verqivia-enrollment-gateway
     runtime: docker
-    dockerfilePath: ./Dockerfile
+    dockerfilePath: ./Dockerfile.enrollment
     dockerContext: .
-    plan: 0.5c-512mb
+    plan: free
     numInstances: 1
     region: frankfurt
     branch: main
     autoDeployTrigger: checksPass
     healthCheckPath: /readyz
-    preDeployCommand: python scripts/migrate_postgres.py && python scripts/seed_synthetic_demo.py
     envVars:
+      - key: NOTHING_ENROLLMENT_API_HOST
+        value: 0.0.0.0
+      - key: NOTHING_ENROLLMENT_API_PORT
+        value: "8080"
       - key: NOTHING_STORAGE_BACKEND
         value: postgres
-      - key: NOTHING_AUTH_MODE
-        value: oidc-jwt
-      - key: NOTHING_TENANCY_MODE
-        value: single-tenant
-      - key: NOTHING_API_HOST
-        value: 0.0.0.0
-      - key: NOTHING_API_PORT
-        value: "8080"
-      # Runtime must use the restricted nothing_app credential configured in Render.
+      # Runtime connection must authenticate as the least-privileged nothing_app role.
       - key: NOTHING_POSTGRES_DSN
         sync: false
-      # Fill both connections from the credentials assigned in Render.
-      # Never point the application at the migration-owner credential.
-      - key: NOTHING_POSTGRES_MIGRATOR_DSN
-        sync: false
-      - key: NOTHING_AUTH_ISSUER
-        sync: false
-      - key: NOTHING_AUTH_AUDIENCE
-        sync: false
-      - key: NOTHING_AUTH_JWKS_URI
-        sync: false
-      - key: NOTHING_AUTH_REQUIRED_SCOPE
-        value: nothing:ingest
-      - key: NOTHING_PORTAL_REQUIRED_SCOPE
-        value: nothing:pilot:write
-      - key: NOTHING_AUTH_ALLOWED_ALGORITHMS
-        value: RS256
-      - key: NOTHING_WRITE_ALLOWED_ORIGINS
-        value: https://asnad68.github.io
-      - key: NOTHING_BILLING_ENABLED
+      - key: NOTHING_POSTGRES_POOL_MIN_SIZE
+        value: "1"
+      - key: NOTHING_POSTGRES_POOL_MAX_SIZE
+        value: "3"
+      - key: NOTHING_POSTGRES_AUTO_MIGRATE
         value: "false"
       - key: NOTHING_DOMAIN_CHALLENGE_SECRET
         generateValue: true
       - key: NOTHING_PUBLIC_SITE_ORIGIN
         value: https://asnad68.github.io/VERQIVIA
-      - key: NOTHING_PUBLIC_API_ORIGIN
-        sync: false
-      - key: NOTHING_TRUST_PROXY_HEADERS
-        value: "false"
+      - key: NOTHING_ENROLLMENT_ALLOWED_ORIGIN
+        value: https://asnad68.github.io
       - key: NOTHING_IDENTITY_CONTROL_ENABLED
         value: "false"
       - key: NOTHING_WALLET_AUTH_ENABLED
         value: "false"
       - key: NOTHING_ENROLLMENT_ENABLED
         value: "false"
-
-databases:
-  - name: verqivia-postgres
-    databaseName: verqivia_prod
-    # This managed credential is reserved for schema migrations, never API traffic.
-    user: nothing_migrator
-    plan: 0.5c-1g
-    postgresMajorVersion: "17"
-    diskSizeGB: 5
-    diskAutoscalingEnabled: false
-    connectionPool: none
-    ipAllowList: []
+      - key: NOTHING_OFFICIAL_REGISTRATION_REQUIRED
+        value: "false"
+      - key: NOTHING_TRUST_PROXY_HEADERS
+        value: "false"
