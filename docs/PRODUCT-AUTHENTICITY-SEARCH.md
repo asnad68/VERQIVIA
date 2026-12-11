@@ -50,7 +50,7 @@ Relevant public standards and guidance:
 
 - [GS1 Digital Link overview](https://support.gs1.org/support/solutions/articles/43000729075-what-is-gs1-digital-link-)
 - [GS1 2D barcode implementation guideline](https://ref.gs1.org/guidelines/2d-in-retail/)
-- [European Commission — Digital Product Passport](https://single-market-economy.ec.europa.eu/single-market-economy/single-market-economy/single-market-goods/digital-product-passport_en)
+- [European Commission — Digital Product Passport](https://single-market-economy.ec.europa.eu/single-market-economy/digital-product-passport_en)
 
 Digital Product Passport obligations are being introduced progressively for selected product groups and via specific legislation or product-specific acts. DPP availability must not be presented as a universal authenticity certification.
 
