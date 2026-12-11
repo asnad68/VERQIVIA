@@ -345,7 +345,7 @@
       "classification": "public_source_research",
       "display_name": "SpaceX",
       "profile_url": "./data/spacex-public-profile.json",
-      "notice": "PUBLIC-SOURCE RESEARCH — NOT SPACEX-ISSUED OR ENDORSED. This independent VERQIVIA demonstration is not issued, signed, approved, endorsed, or authorized by SpaceX. SOURCE-VERIFIED means only that each stated claim was checked against the public sources linked in this record and within its stated scope. No DNS/domain-control challenge was run, and no SpaceX representative confirmed this record. The 30-day window measures review freshness only; it is not a statement of legal validity or a guarantee of continuing company status."
+      "notice": "PUBLIC-SOURCE RESEARCH — NOT SPACEX-ISSUED OR ENDORSED. This independent VERQIVIA demonstration is not issued, signed, approved, endorsed, or authorized by SpaceX. SOURCE-VERIFIED means only that each stated claim was checked against the public sources linked in this record and within its stated scope. No DNS/domain-control challenge was run, and no SpaceX representative confirmed this record. No company-confirmation request has been sent by this prototype; the pending label means confirmation has not been received, not that SpaceX has been contacted. The 30-day window measures review freshness only; it is not a statement of legal validity or a guarantee of continuing company status."
     }
   }
 }
