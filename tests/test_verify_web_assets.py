@@ -260,7 +260,9 @@ class VerifyWebAssetTests(unittest.TestCase):
         app_js = (ROOT / "site/assets/app.js").read_text(encoding="utf-8")
         self.assertIn('"SPACEX": "NTH-000002"', app_js)
         self.assertIn("PUBLIC-SOURCE RESEARCH", app_js)
-        self.assertIn("NOT COMPANY-CONFIRMED", app_js)
+        self.assertIn("AWAITING COMPANY CONFIRMATION", app_js)
+        self.assertIn("No company-confirmation request has been sent", metadata["notice"])
+        self.assertIn("company-confirmation request status: not_sent", profile["disclaimer"].lower())
         self.assertIn("No SpaceX-issued or SpaceX-authorized cryptographic proof", app_js)
 
     def test_spacex_machine_profile_and_company_confirmation_controls_are_published(self):
