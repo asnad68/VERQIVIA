@@ -346,6 +346,10 @@ Relevant areas of research include:
 
 The project is intended to complement existing infrastructure rather than replace systems that already solve adjacent problems.
 
+### Product authenticity search — proposed direction
+
+A potential next direction is a claim-level product-authenticity search that resolves product models, item-level identifiers, sellers and official evidence without promising universal or automatic “100% authentic” results. This is a design proposal, not a live feature. See [Product Authenticity Search strategy](docs/PRODUCT-AUTHENTICITY-SEARCH.md).
+
 ---
 
 ## Zero-Dollar Prototype
