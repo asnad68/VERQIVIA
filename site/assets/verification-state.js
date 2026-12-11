@@ -13,6 +13,26 @@
 
   const VERIFIED_STATUSES = new Set(["VERIFIED", "SOURCE-VERIFIED"]);
 
+  function deriveValidityState(claim, atTime = new Date()) {
+    const fromValue = claim?.valid_from || claim?.validity?.valid_from;
+    const untilValue = claim?.valid_until || claim?.validity?.valid_until;
+    if (!fromValue && !untilValue) {
+      return claim?.validity?.state || "NOT_TIME_BOUNDED";
+    }
+
+    const now = atTime instanceof Date ? atTime : new Date(atTime);
+    if (Number.isNaN(now.getTime())) return "NOT_TIME_BOUNDED";
+    const from = fromValue ? new Date(fromValue) : null;
+    const until = untilValue ? new Date(untilValue) : null;
+    if ((from && Number.isNaN(from.getTime())) || (until && Number.isNaN(until.getTime()))) {
+      return "NOT_TIME_BOUNDED";
+    }
+    if (from && now < from) return "NOT_YET_VALID";
+    if (until && now >= until) return "EXPIRED";
+    if (until && (!from || now >= from)) return "CURRENT";
+    return "NOT_TIME_BOUNDED";
+  }
+
   function deriveRecordState(claims, revocationStatus) {
     if (revocationStatus === "REVOKED") {
       return { label: "REVOKED", className: "status-bad" };
@@ -27,14 +47,11 @@
       return VERIFIED_STATUSES.has(status);
     });
 
-    const validityState = (claim) =>
-      claim?.validity?.state || "NOT_TIME_BOUNDED";
-
     if (verifiedClaims.length === 0) {
       return { label: "CLAIMS RECORDED", className: "status-neutral" };
     }
 
-    const states = verifiedClaims.map(validityState);
+    const states = verifiedClaims.map((claim) => deriveValidityState(claim));
     if (states.includes("CURRENT")) {
       return { label: "CURRENT CLAIMS", className: "status-ok" };
     }
@@ -78,5 +95,5 @@
     return { label: status || "UNKNOWN", className: "status-neutral" };
   }
 
-  return Object.freeze({ deriveRecordState, deriveClaimStatusBadge });
+  return Object.freeze({ deriveRecordState, deriveClaimStatusBadge, deriveValidityState });
 });
