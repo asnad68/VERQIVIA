@@ -174,13 +174,16 @@ def _event(connection: Any, request_id: str, event_type: str, payload: dict[str,
     )
 
 
-def _get_request(connection: Any, request_id: str, token: str) -> dict[str, Any]:
+def _get_request(connection: Any, request_id: str, token: str, *, for_update: bool = False) -> dict[str, Any]:
     try:
         normalized = str(uuid.UUID(request_id))
     except (ValueError, TypeError, AttributeError) as exc:
         raise CompanyReviewError(404, "REVIEW_REQUEST_NOT_FOUND", "The review request was not found or is no longer available.") from exc
     token = _text(token, "invitation token", 128)
-    row = connection.execute("SELECT * FROM company_confirmation_requests WHERE request_id=%s", (normalized,)).fetchone()
+    query = "SELECT * FROM company_confirmation_requests WHERE request_id=%s"
+    if for_update:
+        query += " FOR UPDATE"
+    row = connection.execute(query, (normalized,)).fetchone()
     if not row or not hmac.compare_digest(str(row["token_sha256"]), hashlib.sha256(token.encode()).hexdigest()):
         raise CompanyReviewError(404, "REVIEW_REQUEST_NOT_FOUND", "The review request was not found or is no longer available.")
     if row["expires_at"] <= _now():
@@ -392,8 +395,9 @@ def submit_company_review_response(payload: dict[str, Any]) -> dict[str, Any]:
     store = _db()
     try:
         with store._pool.connection() as connection:
+            invalid_code = False
             with connection.transaction():
-                row = _get_request(connection, request_id, token)
+                row = _get_request(connection, request_id, token, for_update=True)
                 if row["status"] != "SENT":
                     raise CompanyReviewError(409, "RESPONSE_ALREADY_SUBMITTED", "A response has already been submitted for this invitation.")
                 if not row["otp_hash"] or not row["otp_expires_at"] or row["otp_expires_at"] <= _now():
@@ -404,44 +408,55 @@ def submit_company_review_response(payload: dict[str, Any]) -> dict[str, Any]:
                 secret = os.getenv("NOTHING_COMPANY_REVIEW_SECRET", "").strip()
                 code_hash = hashlib.sha256(f"{request_id}:{code}:{secret}".encode()).hexdigest()
                 if not hmac.compare_digest(str(row["otp_hash"]), code_hash):
-                    connection.execute("UPDATE company_confirmation_requests SET otp_attempts=otp_attempts+1 WHERE request_id=%s", (row["request_id"],))
+                    connection.execute(
+                        "UPDATE company_confirmation_requests SET otp_attempts=otp_attempts+1 WHERE request_id=%s",
+                        (row["request_id"],),
+                    )
                     _event(connection, str(row["request_id"]), "REVIEW_CODE_REJECTED", {"attempt": attempts + 1})
-                    raise CompanyReviewError(400, "INVALID_CODE", "The verification code is incorrect.")
-                claims = row["claims_json"] if isinstance(row["claims_json"], list) else json.loads(row["claims_json"])
-                known_ids = {claim["claim_id"] for claim in claims}
-                seen: set[str] = set()
-                responses: list[dict[str, str]] = []
-                for item in input_responses:
-                    if not isinstance(item, dict):
-                        raise CompanyReviewError(400, "INVALID_RESPONSES", "Each claim response must be an object.")
-                    claim_id = _text(item.get("claim_id"), "claim_id", 64)
-                    if claim_id not in known_ids or claim_id in seen:
-                        raise CompanyReviewError(400, "INVALID_RESPONSES", "Responses must reference unique claims in this invitation.")
-                    seen.add(claim_id)
-                    decision = item.get("decision")
-                    if decision not in {"confirm", "correction", "unable"}:
-                        raise CompanyReviewError(400, "INVALID_RESPONSES", "Choose confirm, correction, or unable for each claim.")
-                    correction = _text(item.get("correction"), "proposed correction", 1200) if decision == "correction" else ""
-                    responses.append({"claim_id": claim_id, "decision": decision, "correction": correction})
-                if any(x["decision"] in {"confirm", "correction"} for x in responses) and not authority:
-                    raise CompanyReviewError(400, "AUTHORITY_DECLARATION_REQUIRED", "Confirm the representative-authority statement before confirming or correcting claims.")
-                response_doc = {
-                    "reviewer_name": name, "reviewer_role": role, "authority_declared": authority,
-                    "reviewer_email_hash": row["reviewer_email_hash"], "responses": responses,
-                }
-                connection.execute(
-                    """
-                    UPDATE company_confirmation_requests SET status='RESPONSE_RECEIVED_UNVERIFIED',
-                      response_json=%s::jsonb,response_at=NOW(),otp_hash=NULL,otp_expires_at=NULL
-                    WHERE request_id=%s
-                    """, (json.dumps(response_doc, ensure_ascii=False, sort_keys=True), row["request_id"]),
-                )
-                _event(connection, str(row["request_id"]), "RESPONSE_RECEIVED_UNVERIFIED", {
-                    "confirm_count": sum(x["decision"] == "confirm" for x in responses),
-                    "correction_count": sum(x["decision"] == "correction" for x in responses),
-                    "unable_count": sum(x["decision"] == "unable" for x in responses),
-                    "authority_declared": authority,
-                })
+                    invalid_code = True
+                else:
+                    claims = row["claims_json"] if isinstance(row["claims_json"], list) else json.loads(row["claims_json"])
+                    known_ids = {claim["claim_id"] for claim in claims}
+                    seen: set[str] = set()
+                    responses: list[dict[str, str]] = []
+                    for item in input_responses:
+                        if not isinstance(item, dict):
+                            raise CompanyReviewError(400, "INVALID_RESPONSES", "Each claim response must be an object.")
+                        claim_id = _text(item.get("claim_id"), "claim_id", 64)
+                        if claim_id not in known_ids or claim_id in seen:
+                            raise CompanyReviewError(400, "INVALID_RESPONSES", "Responses must reference unique claims in this invitation.")
+                        seen.add(claim_id)
+                        decision = item.get("decision")
+                        if decision not in {"confirm", "correction", "unable"}:
+                            raise CompanyReviewError(400, "INVALID_RESPONSES", "Choose confirm, correction, or unable for each claim.")
+                        correction = _text(item.get("correction"), "proposed correction", 1200) if decision == "correction" else ""
+                        responses.append({"claim_id": claim_id, "decision": decision, "correction": correction})
+                    if any(item["decision"] in {"confirm", "correction"} for item in responses) and not authority:
+                        raise CompanyReviewError(400, "AUTHORITY_DECLARATION_REQUIRED", "Confirm the representative-authority statement before confirming or correcting claims.")
+                    response_doc = {
+                        "reviewer_name": name,
+                        "reviewer_role": role,
+                        "authority_declared": authority,
+                        "reviewer_email_hash": row["reviewer_email_hash"],
+                        "responses": responses,
+                    }
+                    connection.execute(
+                        """
+                        UPDATE company_confirmation_requests SET status='RESPONSE_RECEIVED_UNVERIFIED',
+                          response_json=%s::jsonb,response_at=NOW(),otp_hash=NULL,otp_expires_at=NULL
+                        WHERE request_id=%s
+                        """,
+                        (json.dumps(response_doc, ensure_ascii=False, sort_keys=True), row["request_id"]),
+                    )
+                    _event(connection, str(row["request_id"]), "RESPONSE_RECEIVED_UNVERIFIED", {
+                        "confirm_count": sum(item["decision"] == "confirm" for item in responses),
+                        "correction_count": sum(item["decision"] == "correction" for item in responses),
+                        "unable_count": sum(item["decision"] == "unable" for item in responses),
+                        "authority_declared": authority,
+                    })
+            if invalid_code:
+                # The increment and audit event have committed before returning an error.
+                raise CompanyReviewError(400, "INVALID_CODE", "The verification code is incorrect.")
     finally:
         store.close()
     return {
