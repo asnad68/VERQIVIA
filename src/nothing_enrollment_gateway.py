@@ -34,6 +34,15 @@ from src.nothing_enrollment import (
     build_organization_controlled_bundle,
 )
 from src.nothing_postgres import PostgreSQLNothingStore
+from src.nothing_company_review import (
+    CompanyReviewError,
+    email_status as company_review_email_status,
+    send_test_email as send_company_review_test_email,
+    send_company_review_invitation,
+    get_company_review_details,
+    send_company_review_code,
+    submit_company_review_response,
+)
 from src.nothing_payments import PaymentInvoice
 from src.nothing_store import (
     ConflictError,
@@ -589,6 +598,15 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self._send(200 if healthy else 503, {"status": "ready" if healthy else "not_ready", "database": healthy})
             return
+        if path == "/v1/admin/company-review/email-status":
+            try:
+                self._send(200, {"data": company_review_email_status(self.headers.get("Authorization"))})
+            except CompanyReviewError as exc:
+                self._error(exc.status, exc.code, exc.detail)
+            except Exception:
+                self._error(503, "EMAIL_STATUS_UNAVAILABLE", "Email service status could not be read.")
+            return
+
         if path == "/v1/organization/domain-challenge":
             if not IDENTITY_CONTROL_ENABLED:
                 self._error(503, "IDENTITY_CONTROL_UNAVAILABLE", "Official organization registration is not activated on this deployment.")
@@ -650,6 +668,35 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path.rstrip("/") or "/"
         if not self._limit():
             return
+        company_review_routes = {
+            "/v1/admin/email/test",
+            "/v1/admin/company-review/request",
+            "/v1/company-review/details",
+            "/v1/company-review/send-code",
+            "/v1/company-review/respond",
+        }
+        if path in company_review_routes:
+            try:
+                payload = _safe_json(_read_body(self))
+                if path == "/v1/admin/email/test":
+                    result = send_company_review_test_email(self.headers.get("Authorization"))
+                elif path == "/v1/admin/company-review/request":
+                    result = send_company_review_invitation(self.headers.get("Authorization"), payload)
+                elif path == "/v1/company-review/details":
+                    result = get_company_review_details(payload)
+                elif path == "/v1/company-review/send-code":
+                    result = send_company_review_code(payload)
+                else:
+                    result = submit_company_review_response(payload)
+                self._send(200, {"data": result})
+            except CompanyReviewError as exc:
+                self._error(exc.status, exc.code, exc.detail)
+            except EnrollmentValidationError as exc:
+                self._error(400, "INVALID_REQUEST", str(exc))
+            except Exception:
+                self._error(503, "COMPANY_REVIEW_UNAVAILABLE", "The company-review service could not complete the request.")
+            return
+
         if path == "/v1/auth/wallet/challenge":
             try:
                 _require_wallet_auth()
