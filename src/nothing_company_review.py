@@ -16,6 +16,7 @@ import urllib.error
 import urllib.request
 import uuid
 from datetime import datetime, timedelta, timezone
+from email.utils import parseaddr
 from typing import Any
 from urllib.parse import urlparse
 
@@ -91,8 +92,12 @@ def _email_config(live: bool = False) -> tuple[str, str]:
         if os.getenv("NOTHING_COMPANY_REVIEW_ENABLED", "false").lower() not in {"1", "true", "yes"}:
             raise CompanyReviewError(503, "COMPANY_REVIEW_DISABLED", "Company-review email requests are disabled.")
         sender_domain = _domain(os.getenv("NOTHING_COMPANY_REVIEW_SENDER_DOMAIN", ""))
-        match = re.search(r"@([A-Za-z0-9.-]+)", sender)
-        if not match or match.group(1).lower().rstrip(".") != sender_domain:
+        _display_name, from_address = parseaddr(sender)
+        try:
+            normalized_from = _email(from_address, sender_domain)
+        except CompanyReviewError as exc:
+            raise CompanyReviewError(503, "SENDER_DOMAIN_NOT_CONFIGURED", "The sender address must match the configured review-mail domain.") from exc
+        if normalized_from.split("@", 1)[1] != sender_domain:
             raise CompanyReviewError(503, "SENDER_DOMAIN_NOT_CONFIGURED", "The sender address must match the configured review-mail domain.")
         origin = urlparse(os.getenv("NOTHING_PUBLIC_SITE_ORIGIN", "").strip())
         if origin.scheme != "https" or not origin.netloc:
@@ -186,6 +191,11 @@ def _get_request(connection: Any, request_id: str, token: str, *, for_update: bo
     row = connection.execute(query, (normalized,)).fetchone()
     if not row or not hmac.compare_digest(str(row["token_sha256"]), hashlib.sha256(token.encode()).hexdigest()):
         raise CompanyReviewError(404, "REVIEW_REQUEST_NOT_FOUND", "The review request was not found or is no longer available.")
+    claims_value = row["claims_json"] if isinstance(row["claims_json"], list) else json.loads(row["claims_json"])
+    canonical_claims = json.dumps(claims_value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    actual_claims_hash = hashlib.sha256(canonical_claims.encode()).hexdigest()
+    if not hmac.compare_digest(str(row["claims_sha256"]), actual_claims_hash):
+        raise CompanyReviewError(409, "CLAIMS_INTEGRITY_FAILED", "The invitation claim set failed its integrity check.")
     if row["expires_at"] <= _now():
         raise CompanyReviewError(410, "REVIEW_REQUEST_EXPIRED", "This review invitation has expired.")
     if row["status"] not in {"SENT", "RESPONSE_RECEIVED_UNVERIFIED"}:
@@ -337,7 +347,9 @@ def send_company_review_code(payload: dict[str, Any]) -> dict[str, Any]:
     try:
         with store._pool.connection() as connection:
             with connection.transaction():
-                row = _get_request(connection, request_id, token)
+                row = _get_request(connection, request_id, token, for_update=True)
+                if row["status"] != "SENT":
+                    raise CompanyReviewError(409, "REVIEW_REQUEST_UNAVAILABLE", "A response has already been submitted for this invitation.")
                 recipient = _email(payload.get("reviewer_email"), row["organization_domain"])
                 count = int(row["otp_send_count"] or 0)
                 if count >= 3:
