@@ -28,8 +28,13 @@ CREATE TABLE IF NOT EXISTS company_confirmation_requests (
     reviewer_email_hash TEXT,
     response_json JSONB,
     response_at TIMESTAMPTZ,
+    admin_resolution_json JSONB,
+    resolved_at TIMESTAMPTZ,
+    confirmation_expires_at TIMESTAMPTZ,
     CHECK ((status <> 'SENT') OR sent_at IS NOT NULL),
-    CHECK ((status <> 'RESPONSE_RECEIVED_UNVERIFIED') OR response_at IS NOT NULL)
+    CHECK ((status <> 'RESPONSE_RECEIVED_UNVERIFIED') OR response_at IS NOT NULL),
+    CHECK ((status <> 'COMPANY_CONFIRMED') OR
+        (admin_resolution_json IS NOT NULL AND resolved_at IS NOT NULL AND confirmation_expires_at IS NOT NULL))
 );
 
 CREATE INDEX IF NOT EXISTS idx_company_confirmation_status_created
