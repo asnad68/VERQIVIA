@@ -67,7 +67,7 @@ class CompanyReviewEmailTests(unittest.TestCase):
         self.assertEqual(request.method, "POST")
         body = json.loads(request.data.decode())
         self.assertEqual(body["to"], ["owner@example.com"])
-        self.assertIn("does not change any verification status", body["text"])
+        self.assertIn("no verification status was changed", body["text"])
 
     def test_provider_error_body_is_not_exposed(self):
         import urllib.error
