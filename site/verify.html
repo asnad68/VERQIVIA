@@ -98,6 +98,18 @@
       </div>
       <div id="claims" class="claim-grid"></div>
 
+      <section id="live-company-review-status" class="panel live-company-review-status" hidden aria-labelledby="live-company-review-heading" aria-live="polite">
+        <div class="eyebrow">LIVE COMPANY-REVIEW STATUS</div>
+        <div class="live-company-review-head">
+          <h2 id="live-company-review-heading">Company confirmation</h2>
+          <div id="live-company-review-badge" class="status status-neutral">CHECKING</div>
+        </div>
+        <p id="live-company-review-message" class="note">Reading the current backend status…</p>
+        <ul id="live-company-review-claims" class="live-company-review-claims"></ul>
+        <p id="live-company-review-evidence" class="note"></p>
+        <p class="note">A company-confirmed label applies only to the listed claims and evidence. It is not a general endorsement of VERQIVIA.</p>
+      </section>
+
       <section id="company-review-panel" class="panel company-review-panel" hidden aria-labelledby="company-review-heading">
         <div class="eyebrow">FOR ORGANIZATION REPRESENTATIVES</div>
         <h2 id="company-review-heading">Review these claims — no DNS changes required</h2>
@@ -144,5 +156,6 @@
   <script src="./assets/verification-state.js?v=20261129-summary1" defer></script>
   <script src="./assets/company-review.js?v=20261212-manual-review1" defer></script>
   <script src="./assets/app.js?v=20261211-company-confirmation1" defer></script>
+  <script src="./assets/company-confirmation-status.js?v=20261212-live-status1" defer></script>
 </body>
 </html>

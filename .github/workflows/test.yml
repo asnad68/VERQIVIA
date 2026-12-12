@@ -36,6 +36,8 @@ jobs:
           node --check site/assets/app.js
           node --check site/assets/company-confirmation.js
           node --check site/assets/company-review.js
+          node --check site/assets/company-review-portal.js
+          node --check site/assets/company-confirmation-status.js
           node --check site/assets/verification-state.js
           node --check tests/test_company_review.js
           node --check tests/test_verification_state.js

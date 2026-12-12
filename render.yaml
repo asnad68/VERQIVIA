@@ -30,6 +30,22 @@ services:
         value: "false"
       - key: NOTHING_DOMAIN_CHALLENGE_SECRET
         generateValue: true
+      # Mail delivery uses the provider HTTPS API; SMTP ports are not needed.
+      # The default sender is for testing only and must never be enabled for company outreach.
+      - key: RESEND_API_KEY
+        sync: false
+      - key: NOTHING_EMAIL_FROM
+        value: "VERQIVIA <onboarding@resend.dev>"
+      - key: NOTHING_EMAIL_TEST_RECIPIENT
+        sync: false
+      - key: NOTHING_COMPANY_REVIEW_ADMIN_TOKEN
+        generateValue: true
+      - key: NOTHING_COMPANY_REVIEW_SECRET
+        generateValue: true
+      - key: NOTHING_COMPANY_REVIEW_SENDER_DOMAIN
+        value: ""
+      - key: NOTHING_COMPANY_REVIEW_ENABLED
+        value: "false"
       - key: NOTHING_PUBLIC_SITE_ORIGIN
         value: https://asnad68.github.io/VERQIVIA
       - key: NOTHING_ENROLLMENT_ALLOWED_ORIGIN

@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'">
+  <meta name="description" content="Secure, claim-by-claim organization review for VERQIVIA records.">
+  <title>Company review — VERQIVIA</title>
+  <link rel="stylesheet" href="./assets/styles.css">
+  <link rel="stylesheet" href="./assets/company-review-portal.css">
+</head>
+<body data-page="company-review">
+  <header class="topbar">
+    <a class="brand" href="./">◇ VERQIVIA</a>
+    <nav aria-label="Primary">
+      <a href="./verify.html">Verify</a>
+      <a href="https://github.com/asnad68/VERQIVIA" rel="noreferrer">Repository</a>
+    </nav>
+  </header>
+
+  <main class="shell review-shell">
+    <section class="review-head">
+      <div class="eyebrow">SECURE ORGANIZATION REVIEW</div>
+      <h1>Review specific claims</h1>
+      <p class="lead">Review only the statements listed in this invitation. Your response is not an endorsement of VERQIVIA and will not automatically change any public verification status.</p>
+    </section>
+
+    <div id="review-loading" class="panel" role="status">Validating invitation…</div>
+    <section id="review-error" class="panel error-panel" hidden role="alert">
+      <h2>This invitation cannot be opened</h2>
+      <p id="review-error-message">The link may be invalid, expired, or unavailable.</p>
+      <p class="note">Ask the VERQIVIA requester to issue a fresh invitation. Do not send sensitive company information by email.</p>
+    </section>
+
+    <section id="review-app" hidden>
+      <div class="panel">
+        <div class="eyebrow">INVITATION DETAILS</div>
+        <h2 id="review-organization">Organization</h2>
+        <dl class="review-meta">
+          <div><dt>VERQIVIA record</dt><dd id="review-record-id">—</dd></div>
+          <div><dt>Official domain requested</dt><dd id="review-domain">—</dd></div>
+          <div><dt>Invitation expires</dt><dd id="review-expires">—</dd></div>
+        </dl>
+        <p id="review-scope-notice" class="note"></p>
+        <a id="review-record-link" class="button secondary" href="./verify.html" target="_blank" rel="noreferrer">Open public record</a>
+      </div>
+
+      <form id="review-form" class="review-form">
+        <section class="panel">
+          <div class="eyebrow">STEP 1 OF 3</div>
+          <h2>Review each statement</h2>
+          <p class="note">Select one response per statement. A correction should be specific and limited to the claim under review.</p>
+          <div id="review-claims" class="review-claims"></div>
+        </section>
+
+        <section class="panel">
+          <div class="eyebrow">STEP 2 OF 3</div>
+          <h2>Verify access to your organization mailbox</h2>
+          <p class="note">We send an eight-digit one-time code to the company-domain email address you enter. This proves access to that mailbox only; it does not prove that you have authority to speak for the company.</p>
+          <label for="review-email">Company email address</label>
+          <input id="review-email" type="email" autocomplete="email" maxlength="254" required placeholder="name@company.com">
+          <button id="review-send-code" type="button">Send one-time code</button>
+          <div id="review-code-section" hidden>
+            <label for="review-code">Eight-digit code</label>
+            <input id="review-code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" maxlength="8" required placeholder="00000000">
+          </div>
+          <p id="review-code-status" class="note" role="status" aria-live="polite"></p>
+        </section>
+
+        <section class="panel">
+          <div class="eyebrow">STEP 3 OF 3</div>
+          <h2>Identify the reviewer</h2>
+          <label for="reviewer-name">Your name</label>
+          <input id="reviewer-name" type="text" maxlength="120" autocomplete="name" required>
+          <label for="reviewer-role">Your role or department</label>
+          <input id="reviewer-role" type="text" maxlength="120" autocomplete="organization-title" required placeholder="For example, Corporate Communications">
+          <label class="review-authority" for="reviewer-authority">
+            <input id="reviewer-authority" type="checkbox">
+            <span>I am authorized by the organization to confirm or request corrections to the statements I have marked accordingly.</span>
+          </label>
+          <p class="note">If you are not authorized, you may still select “Unable to confirm” for each statement. VERQIVIA will independently review the response before considering any public confirmation.</p>
+          <button id="review-submit" type="submit">Submit review response</button>
+          <p id="review-submit-status" class="note" role="status" aria-live="polite"></p>
+        </section>
+      </form>
+    </section>
+  </main>
+
+  <footer class="footer shell">
+    <span>VERQIVIA · Independent verification research · No company endorsement is implied.</span>
+    <a href="./verify.html">← Back to verification</a>
+  </footer>
+
+  <script src="./config.js"></script>
+  <script src="./assets/company-review-portal.js" defer></script>
+</body>
+</html>
