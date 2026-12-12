@@ -613,6 +613,8 @@ def resolve_company_review_request(authorization: str | None, payload: dict[str,
             raise CompanyReviewError(400, "INVALID_CONFIRMED_CLAIMS", "Choose at least one specific claim to confirm.")
         if not evidence_url:
             raise CompanyReviewError(400, "AUTHORITY_EVIDENCE_REQUIRED", "Provide a public HTTPS evidence link supporting the reviewer's identity or authority.")
+        if any(not isinstance(claim_id, str) for claim_id in confirmed_claim_ids):
+            raise CompanyReviewError(400, "INVALID_CONFIRMED_CLAIMS", "Confirmed claim IDs must be text.")
         if len(set(confirmed_claim_ids)) != len(confirmed_claim_ids):
             raise CompanyReviewError(400, "INVALID_CONFIRMED_CLAIMS", "Confirmed claim IDs must be unique.")
         for claim_id in confirmed_claim_ids:
