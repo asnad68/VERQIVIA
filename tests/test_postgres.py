@@ -6,6 +6,8 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+from unittest.mock import patch
 
 from src.nothing_billing import ConfirmationPolicy, SubscriptionBillingService
 from src.nothing_payments import PaymentObservation, chain_event_key
@@ -479,6 +481,174 @@ class PostgreSQLPersistenceIntegrationTests(unittest.TestCase):
                     (13,),
                 )
         self.assertTrue(self.store.health())
+
+    def test_company_review_email_response_requires_independent_admin_confirmation(self):
+        import hashlib
+        import re
+
+        from src.nothing_company_review import (
+            get_admin_company_review_request,
+            get_company_review_details,
+            get_public_company_review_status,
+            list_admin_company_review_requests,
+            resolve_company_review_request,
+            send_company_review_code,
+            send_company_review_invitation,
+            submit_company_review_response,
+        )
+
+        request_id = str(uuid.uuid4())
+        record_id = "NTH-EMAIL-TEST-" + uuid.uuid4().hex[:8].upper()
+        admin_token = "admin-" + uuid.uuid4().hex + uuid.uuid4().hex
+        review_secret = "review-" + uuid.uuid4().hex + uuid.uuid4().hex
+        captured_emails = []
+
+        class FakeProviderResponse:
+            status = 200
+
+            def __init__(self, message_id):
+                self.body = json.dumps({"id": message_id}).encode("utf-8")
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+            def read(self, _limit=-1):
+                return self.body
+
+        def fake_urlopen(request, timeout=12):
+            del timeout
+            captured_emails.append(json.loads(request.data.decode("utf-8")))
+            return FakeProviderResponse("test-provider-" + str(len(captured_emails)))
+
+        def cleanup():
+            with self.store._pool.connection() as connection:
+                with connection.transaction():
+                    connection.execute(
+                        "DELETE FROM company_confirmation_events WHERE request_id=%s",
+                        (request_id,),
+                    )
+                    connection.execute(
+                        "DELETE FROM company_confirmation_requests WHERE request_id=%s",
+                        (request_id,),
+                    )
+
+        self.addCleanup(cleanup)
+        env = {
+            "NOTHING_POSTGRES_DSN": self.dsn,
+            "NOTHING_POSTGRES_AUTO_MIGRATE": "false",
+            "NOTHING_POSTGRES_POOL_MIN_SIZE": "1",
+            "NOTHING_POSTGRES_POOL_MAX_SIZE": "3",
+            "NOTHING_COMPANY_REVIEW_ADMIN_TOKEN": admin_token,
+            "NOTHING_COMPANY_REVIEW_SECRET": review_secret,
+            "NOTHING_COMPANY_REVIEW_ENABLED": "true",
+            "NOTHING_COMPANY_REVIEW_SENDER_DOMAIN": "verqivia.example",
+            "RESEND_API_KEY": "re_test_integration_key",
+            "NOTHING_EMAIL_FROM": "VERQIVIA <reviews@verqivia.example>",
+            "NOTHING_PUBLIC_SITE_ORIGIN": "https://asnad68.github.io/VERQIVIA",
+        }
+        payload = {
+            "organization": "Example Corporation",
+            "organization_domain": "example.com",
+            "recipient_email": "corporate@example.com",
+            "record_id": record_id,
+            "record_url": "https://asnad68.github.io/VERQIVIA/verify.html?id=example",
+            "claims": [
+                {
+                    "claim_id": "CLM-EMAIL-1",
+                    "statement": "The example organization uses example.com as its public domain.",
+                    "source_urls": ["https://example.com/"],
+                },
+                {
+                    "claim_id": "CLM-EMAIL-2",
+                    "statement": "A second claim that the reviewer does not confirm.",
+                    "source_urls": ["https://example.com/about"],
+                },
+            ],
+        }
+
+        with patch.dict(os.environ, env), patch(
+            "src.nothing_company_review.urllib.request.urlopen",
+            side_effect=fake_urlopen,
+        ):
+            invitation = send_company_review_invitation("Bearer " + admin_token, payload)
+            self.assertEqual(invitation["status"], "SENT")
+            self.assertEqual(invitation["claim_count"], 2)
+            self.assertEqual(len(captured_emails), 1)
+
+            review_url = re.search(
+                r"(https://[^\s]+/company-review\.html#[^\s]+)",
+                captured_emails[0]["text"],
+            ).group(1)
+            fragment = parse_qs(urlparse(review_url).fragment)
+            invitation_token = fragment["token"][0]
+            invitation_id = fragment["request_id"][0]
+            self.assertEqual(invitation_id, invitation["request_id"])
+            self.assertEqual(hashlib.sha256(invitation_token.encode()).hexdigest() != invitation_token, True)
+
+            details = get_company_review_details({
+                "request_id": invitation_id,
+                "token": invitation_token,
+            })
+            self.assertEqual(details["organization_domain"], "example.com")
+            self.assertEqual(len(details["claims"]), 2)
+
+            code_result = send_company_review_code({
+                "request_id": invitation_id,
+                "token": invitation_token,
+                "reviewer_email": "reviewer@example.com",
+            })
+            self.assertEqual(code_result["status"], "code_sent")
+            self.assertEqual(len(captured_emails), 2)
+            code_match = re.search(r"review code is ([0-9]{8})", captured_emails[1]["text"])
+            self.assertIsNotNone(code_match)
+            one_time_code = code_match.group(1)
+
+            response = submit_company_review_response({
+                "request_id": invitation_id,
+                "token": invitation_token,
+                "code": one_time_code,
+                "reviewer_name": "Example Reviewer",
+                "reviewer_role": "Corporate Communications",
+                "authority_declared": True,
+                "responses": [
+                    {"claim_id": "CLM-EMAIL-1", "decision": "confirm", "correction": ""},
+                    {"claim_id": "CLM-EMAIL-2", "decision": "unable", "correction": ""},
+                ],
+            })
+            self.assertEqual(response["status"], "RESPONSE_RECEIVED_UNVERIFIED")
+
+            before_admin_review = get_public_company_review_status(record_id)
+            self.assertEqual(before_admin_review["status"], "RESPONSE_RECEIVED_UNVERIFIED")
+            self.assertEqual(before_admin_review["confirmed_claims"], [])
+
+            queue = list_admin_company_review_requests(
+                "Bearer " + admin_token, "RESPONSE_RECEIVED_UNVERIFIED"
+            )
+            self.assertTrue(any(item["request_id"] == invitation_id for item in queue["requests"]))
+            admin_record = get_admin_company_review_request("Bearer " + admin_token, invitation_id)
+            self.assertEqual(admin_record["status"], "RESPONSE_RECEIVED_UNVERIFIED")
+            self.assertEqual(admin_record["response"]["reviewer_email_hash"], hashlib.sha256(
+                "reviewer@example.com".encode()
+            ).hexdigest())
+
+            resolved = resolve_company_review_request("Bearer " + admin_token, {
+                "request_id": invitation_id,
+                "decision": "confirm",
+                "confirmed_claim_ids": ["CLM-EMAIL-1"],
+                "authority_evidence_url": "https://example.com/corporate",
+                "review_note": "Checked the official company record and independently validated the reviewer.",
+            })
+            self.assertEqual(resolved["status"], "COMPANY_CONFIRMED")
+            self.assertEqual(resolved["confirmed_claim_ids"], ["CLM-EMAIL-1"])
+
+            public = get_public_company_review_status(record_id)
+            self.assertEqual(public["status"], "COMPANY_CONFIRMED")
+            self.assertEqual([claim["claim_id"] for claim in public["confirmed_claims"]], ["CLM-EMAIL-1"])
+            self.assertEqual(public["authority_evidence_url"], "https://example.com/corporate")
+            self.assertIn("not a general endorsement", public["message"])
 
     def test_migrations_and_basic_reads(self):
         with self.store._pool.connection() as connection:
