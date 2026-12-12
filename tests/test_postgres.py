@@ -526,16 +526,18 @@ class PostgreSQLPersistenceIntegrationTests(unittest.TestCase):
         def cleanup():
             if request_id is None:
                 return
-            with self.store._pool.connection() as connection:
-                with connection.transaction():
-                    connection.execute(
-                        "DELETE FROM company_confirmation_events WHERE request_id=%s",
-                        (request_id,),
-                    )
-                    connection.execute(
-                        "DELETE FROM company_confirmation_requests WHERE request_id=%s",
-                        (request_id,),
-                    )
+            import psycopg
+
+            # unittest tearDown has already closed self.store by the time addCleanup runs.
+            with psycopg.connect(self.dsn, autocommit=True) as connection:
+                connection.execute(
+                    "DELETE FROM company_confirmation_events WHERE request_id=%s",
+                    (request_id,),
+                )
+                connection.execute(
+                    "DELETE FROM company_confirmation_requests WHERE request_id=%s",
+                    (request_id,),
+                )
 
         self.addCleanup(cleanup)
         env = {
