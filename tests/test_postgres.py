@@ -497,7 +497,7 @@ class PostgreSQLPersistenceIntegrationTests(unittest.TestCase):
             submit_company_review_response,
         )
 
-        request_id = str(uuid.uuid4())
+        request_id = None
         record_id = "NTH-EMAIL-TEST-" + uuid.uuid4().hex[:8].upper()
         admin_token = "admin-" + uuid.uuid4().hex + uuid.uuid4().hex
         review_secret = "review-" + uuid.uuid4().hex + uuid.uuid4().hex
@@ -524,6 +524,8 @@ class PostgreSQLPersistenceIntegrationTests(unittest.TestCase):
             return FakeProviderResponse("test-provider-" + str(len(captured_emails)))
 
         def cleanup():
+            if request_id is None:
+                return
             with self.store._pool.connection() as connection:
                 with connection.transaction():
                     connection.execute(
@@ -574,6 +576,7 @@ class PostgreSQLPersistenceIntegrationTests(unittest.TestCase):
             side_effect=fake_urlopen,
         ):
             invitation = send_company_review_invitation("Bearer " + admin_token, payload)
+            request_id = invitation["request_id"]
             self.assertEqual(invitation["status"], "SENT")
             self.assertEqual(invitation["claim_count"], 2)
             self.assertEqual(len(captured_emails), 1)
@@ -586,7 +589,13 @@ class PostgreSQLPersistenceIntegrationTests(unittest.TestCase):
             invitation_token = fragment["token"][0]
             invitation_id = fragment["request_id"][0]
             self.assertEqual(invitation_id, invitation["request_id"])
-            self.assertEqual(hashlib.sha256(invitation_token.encode()).hexdigest() != invitation_token, True)
+            with self.store._pool.connection() as connection:
+                stored = connection.execute(
+                    "SELECT token_sha256 FROM company_confirmation_requests WHERE request_id=%s",
+                    (invitation_id,),
+                ).fetchone()
+            self.assertEqual(stored["token_sha256"], hashlib.sha256(invitation_token.encode()).hexdigest())
+            self.assertNotEqual(stored["token_sha256"], invitation_token)
 
             details = get_company_review_details({
                 "request_id": invitation_id,
