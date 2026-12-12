@@ -96,7 +96,43 @@ The **VERQIVIA Free Backend Health** workflow runs every six hours and can also 
 
 This monitoring does not keep Render continuously awake. Expect cold starts after idle periods.
 
-## Step 5 — Finish public configuration only after a live service exists
+## Step 5 — Configure and test server-side email delivery
+
+Email is sent through the Resend HTTPS API from the backend. Do not configure SMTP or put an API key in GitHub Pages JavaScript. Render Free does not permit outbound SMTP on the usual mail ports.
+
+1. Create a Resend account and make an API key. Keep it private.
+2. Before contacting any organization, add and verify a sender domain you control in Resend. Follow the exact SPF/DKIM DNS records Resend provides. Do not use a company's domain as the VERQIVIA sender domain.
+3. In the Render service's Environment page, set:
+   - `RESEND_API_KEY`: your Resend API key.
+   - `NOTHING_EMAIL_TEST_RECIPIENT`: an inbox you control and can check.
+   - `NOTHING_EMAIL_FROM`: for the first isolated test, use `VERQIVIA <onboarding@resend.dev>`. Once a sender domain is verified, change this to an address at that verified domain, such as `VERQIVIA <reviews@your-domain.example>`.
+   - `NOTHING_COMPANY_REVIEW_SENDER_DOMAIN`: leave blank during the test-only phase. Later, set it to the exact verified sending domain without `@`.
+   - Keep `NOTHING_COMPANY_REVIEW_ENABLED=false` until the sender domain is verified and the end-to-end flow has been tested.
+4. Render generates `NOTHING_COMPANY_REVIEW_ADMIN_TOKEN` and `NOTHING_COMPANY_REVIEW_SECRET`. Do not put either in GitHub, a public issue, or a chat message. Read the admin token only from the Render Environment page when making an authorized admin call.
+5. After the API service is live and the PostgreSQL migration reaches v19, run the email status check from a trusted terminal. Set `API_ORIGIN` to the service's bare HTTPS origin and `ADMIN_TOKEN` to the Render-generated admin token in your local shell:
+   
+   ```sh
+   curl --fail-with-body --silent --show-error \
+     -H "Authorization: Bearer $ADMIN_TOKEN" \
+     "$API_ORIGIN/v1/admin/company-review/email-status"
+   ```
+
+6. Send a harmless test email only to the configured mailbox that you control:
+   
+   ```sh
+   curl --fail-with-body --silent --show-error \
+     -X POST -H "Authorization: Bearer $ADMIN_TOKEN" \
+     -H "Content-Type: application/json" -d '{}' \
+     "$API_ORIGIN/v1/admin/email/test"
+   ```
+
+   A response with `status=accepted_by_provider` proves that Resend accepted the API request; it does not prove inbox delivery. Check the recipient inbox and Resend delivery logs. Resend's default `onboarding@resend.dev` sender is for testing and must not be used for company outreach. See the [Resend testing guide](https://resend.com/docs/knowledge-base/what-is-a-test-domain).
+
+7. Only after the verified sender domain, mail delivery, database migration, invitation page and response flow pass their tests should you set `NOTHING_COMPANY_REVIEW_ENABLED=true`. That flag is separate from the record's company-confirmation status. Sending a request never makes a record company-confirmed.
+
+The admin invitation endpoint is `POST /v1/admin/company-review/request` and requires the admin bearer token. It accepts a company name, exact domain, recipient email at that domain, record ID/URL, and a bounded list of claim IDs, statements, and HTTPS source URLs. Do not use it to contact a real company until the sending domain is verified and the recipient route has been checked against an official source.
+
+## Step 6 — Finish public configuration only after a live service exists
 
 Do not change `site/config.js` until the service is deployed and verified. Then set the public enrollment API base to the verified HTTPS origin, and enable the appropriate frontend feature only after the backend flags and identity authentication method have been configured.
 
@@ -111,7 +147,7 @@ DNS domain-control challenges, Google Workspace authentication, wallet authentic
 
 - [ ] Supabase project and three database roles exist.
 - [ ] GitHub migration secrets exist and are not exposed in logs.
-- [ ] Manual migration workflow succeeds and the schema reaches version 18.
+- [ ] Manual migration workflow succeeds and the schema reaches version 19.
 - [ ] Render Blueprint plan shows exactly one Free web service and no paid resources.
 - [ ] Render service deploy reaches `live`.
 - [ ] `GET /readyz` returns HTTP 200 with `status=ready` and `database=true`.
