@@ -42,6 +42,10 @@ from src.nothing_company_review import (
     get_company_review_details,
     send_company_review_code,
     submit_company_review_response,
+    list_admin_company_review_requests,
+    get_admin_company_review_request,
+    resolve_company_review_request,
+    get_public_company_review_status,
 )
 from src.nothing_payments import PaymentInvoice
 from src.nothing_store import (
@@ -598,6 +602,41 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self._send(200 if healthy else 503, {"status": "ready" if healthy else "not_ready", "database": healthy})
             return
+        if path == "/v1/company-review/status":
+            try:
+                values = parse_qs(parsed.query, keep_blank_values=False)
+                record_id = values.get("record_id", [""])[0]
+                self._send(200, {"data": get_public_company_review_status(record_id)})
+            except CompanyReviewError as exc:
+                self._error(exc.status, exc.code, exc.detail)
+            except Exception:
+                self._error(503, "COMPANY_REVIEW_STATUS_UNAVAILABLE", "Company-review status is temporarily unavailable.")
+            return
+
+        if path == "/v1/admin/company-review/requests":
+            try:
+                values = parse_qs(parsed.query, keep_blank_values=False)
+                status_filter = values.get("status", ["RESPONSE_RECEIVED_UNVERIFIED"])[0]
+                result = list_admin_company_review_requests(self.headers.get("Authorization"), status_filter)
+                self._send(200, {"data": result})
+            except CompanyReviewError as exc:
+                self._error(exc.status, exc.code, exc.detail)
+            except Exception:
+                self._error(503, "COMPANY_REVIEW_ADMIN_UNAVAILABLE", "The private review queue could not be read.")
+            return
+
+        if path == "/v1/admin/company-review/request":
+            try:
+                values = parse_qs(parsed.query, keep_blank_values=False)
+                request_id = values.get("request_id", [""])[0]
+                result = get_admin_company_review_request(self.headers.get("Authorization"), request_id)
+                self._send(200, {"data": result})
+            except CompanyReviewError as exc:
+                self._error(exc.status, exc.code, exc.detail)
+            except Exception:
+                self._error(503, "COMPANY_REVIEW_ADMIN_UNAVAILABLE", "The private review request could not be read.")
+            return
+
         if path == "/v1/admin/company-review/email-status":
             try:
                 self._send(200, {"data": company_review_email_status(self.headers.get("Authorization"))})
@@ -671,6 +710,7 @@ class Handler(BaseHTTPRequestHandler):
         company_review_routes = {
             "/v1/admin/email/test",
             "/v1/admin/company-review/request",
+            "/v1/admin/company-review/resolve",
             "/v1/company-review/details",
             "/v1/company-review/send-code",
             "/v1/company-review/respond",
@@ -682,6 +722,8 @@ class Handler(BaseHTTPRequestHandler):
                     result = send_company_review_test_email(self.headers.get("Authorization"))
                 elif path == "/v1/admin/company-review/request":
                     result = send_company_review_invitation(self.headers.get("Authorization"), payload)
+                elif path == "/v1/admin/company-review/resolve":
+                    result = resolve_company_review_request(self.headers.get("Authorization"), payload)
                 elif path == "/v1/company-review/details":
                     result = get_company_review_details(payload)
                 elif path == "/v1/company-review/send-code":
