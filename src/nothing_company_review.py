@@ -475,3 +475,314 @@ def submit_company_review_response(payload: dict[str, Any]) -> dict[str, Any]:
         "status": "RESPONSE_RECEIVED_UNVERIFIED",
         "message": "Your response was recorded. VERQIVIA must independently verify the sender's authority before publishing a company-confirmed status.",
     }
+
+
+def _json_field(row: dict[str, Any], key: str, default: Any) -> Any:
+    value = row.get(key)
+    if value is None:
+        return default
+    return json.loads(value) if isinstance(value, str) else value
+
+
+def list_admin_company_review_requests(authorization: str | None, status: str = "RESPONSE_RECEIVED_UNVERIFIED") -> dict[str, Any]:
+    _admin(authorization)
+    allowed = {
+        "QUEUED", "SENT", "DELIVERY_FAILED", "RESPONSE_RECEIVED_UNVERIFIED",
+        "COMPANY_CONFIRMED", "DECLINED", "EXPIRED", "REVOKED",
+    }
+    selected = _text(status, "status", 40)
+    if selected not in allowed:
+        raise CompanyReviewError(400, "INVALID_STATUS", "The requested status filter is not supported.")
+    store = _db()
+    try:
+        with store._pool.connection() as connection:
+            rows = connection.execute(
+                """
+                SELECT request_id, organization_name, organization_domain, recipient_email,
+                       record_id, status, created_at, sent_at, response_at, resolved_at,
+                       expires_at, confirmation_expires_at
+                FROM company_confirmation_requests
+                WHERE status=%s
+                ORDER BY created_at DESC
+                LIMIT 100
+                """,
+                (selected,),
+            ).fetchall()
+        return {
+            "status_filter": selected,
+            "count": len(rows),
+            "requests": [
+                {
+                    "request_id": str(row["request_id"]),
+                    "organization": row["organization_name"],
+                    "organization_domain": row["organization_domain"],
+                    "recipient_email": row["recipient_email"],
+                    "record_id": row["record_id"],
+                    "status": row["status"],
+                    "created_at": _iso(row["created_at"]),
+                    "sent_at": _iso(row["sent_at"]) if row["sent_at"] else None,
+                    "response_at": _iso(row["response_at"]) if row["response_at"] else None,
+                    "resolved_at": _iso(row["resolved_at"]) if row["resolved_at"] else None,
+                    "expires_at": _iso(row["expires_at"]),
+                    "confirmation_expires_at": _iso(row["confirmation_expires_at"]) if row["confirmation_expires_at"] else None,
+                }
+                for row in rows
+            ],
+        }
+    finally:
+        store.close()
+
+
+def get_admin_company_review_request(authorization: str | None, request_id: str) -> dict[str, Any]:
+    _admin(authorization)
+    request_id = _text(request_id, "request_id", 64)
+    try:
+        request_id = str(uuid.UUID(request_id))
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise CompanyReviewError(400, "INVALID_REQUEST_ID", "The request ID is invalid.") from exc
+    store = _db()
+    try:
+        with store._pool.connection() as connection:
+            row = connection.execute(
+                "SELECT * FROM company_confirmation_requests WHERE request_id=%s",
+                (request_id,),
+            ).fetchone()
+            if not row:
+                raise CompanyReviewError(404, "REVIEW_REQUEST_NOT_FOUND", "The review request was not found.")
+            events = connection.execute(
+                """
+                SELECT event_id,event_type,payload_json,occurred_at
+                FROM company_confirmation_events
+                WHERE request_id=%s
+                ORDER BY occurred_at,event_id
+                """,
+                (request_id,),
+            ).fetchall()
+            return {
+                "request_id": str(row["request_id"]),
+                "organization": row["organization_name"],
+                "organization_domain": row["organization_domain"],
+                "recipient_email": row["recipient_email"],
+                "record_id": row["record_id"],
+                "record_url": row["record_url"],
+                "claims": _json_field(row, "claims_json", []),
+                "claims_sha256": row["claims_sha256"],
+                "status": row["status"],
+                "created_at": _iso(row["created_at"]),
+                "sent_at": _iso(row["sent_at"]) if row["sent_at"] else None,
+                "response_at": _iso(row["response_at"]) if row["response_at"] else None,
+                "expires_at": _iso(row["expires_at"]),
+                "confirmation_expires_at": _iso(row["confirmation_expires_at"]) if row["confirmation_expires_at"] else None,
+                "response": _json_field(row, "response_json", None),
+                "resolution": _json_field(row, "admin_resolution_json", None),
+                "events": [
+                    {
+                        "event_id": int(event["event_id"]),
+                        "type": event["event_type"],
+                        "payload": _json_field(event, "payload_json", {}),
+                        "occurred_at": _iso(event["occurred_at"]),
+                    }
+                    for event in events
+                ],
+                "warning": "A self-declaration and control of an organization-domain mailbox are not proof of legal authority. Independently validate the representative and the scope before resolving a request.",
+            }
+    finally:
+        store.close()
+
+
+def resolve_company_review_request(authorization: str | None, payload: dict[str, Any]) -> dict[str, Any]:
+    _admin(authorization)
+    request_id = _text(payload.get("request_id"), "request_id", 64)
+    try:
+        request_id = str(uuid.UUID(request_id))
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise CompanyReviewError(400, "INVALID_REQUEST_ID", "The request ID is invalid.") from exc
+    decision = payload.get("decision")
+    if decision not in {"confirm", "decline", "revoke"}:
+        raise CompanyReviewError(400, "INVALID_DECISION", "Choose confirm, decline, or revoke.")
+    review_note = _text(payload.get("review_note"), "review note", 1200, minimum=20)
+    evidence_url = payload.get("authority_evidence_url", "")
+    if evidence_url:
+        evidence_url = _text(evidence_url, "authority evidence URL", 700)
+        parsed = urlparse(evidence_url)
+        if parsed.scheme != "https" or not parsed.netloc:
+            raise CompanyReviewError(400, "INVALID_EVIDENCE_URL", "The authority evidence link must use HTTPS.")
+    confirmed_claim_ids = payload.get("confirmed_claim_ids", [])
+    if decision == "confirm":
+        if not isinstance(confirmed_claim_ids, list) or not 1 <= len(confirmed_claim_ids) <= 20:
+            raise CompanyReviewError(400, "INVALID_CONFIRMED_CLAIMS", "Choose at least one specific claim to confirm.")
+        if not evidence_url:
+            raise CompanyReviewError(400, "AUTHORITY_EVIDENCE_REQUIRED", "Provide a public HTTPS evidence link supporting the reviewer's identity or authority.")
+        if len(set(confirmed_claim_ids)) != len(confirmed_claim_ids):
+            raise CompanyReviewError(400, "INVALID_CONFIRMED_CLAIMS", "Confirmed claim IDs must be unique.")
+        for claim_id in confirmed_claim_ids:
+            _text(claim_id, "confirmed claim ID", 64)
+    else:
+        if confirmed_claim_ids not in ([], None):
+            raise CompanyReviewError(400, "INVALID_CONFIRMED_CLAIMS", "Only the confirm decision may include confirmed claim IDs.")
+        confirmed_claim_ids = []
+    supplied_token = (authorization or "")[7:].strip()
+    operator_hash = hashlib.sha256(supplied_token.encode("utf-8")).hexdigest()
+    now = _now()
+    store = _db()
+    try:
+        with store._pool.connection() as connection:
+            with connection.transaction():
+                row = connection.execute(
+                    "SELECT * FROM company_confirmation_requests WHERE request_id=%s FOR UPDATE",
+                    (request_id,),
+                ).fetchone()
+                if not row:
+                    raise CompanyReviewError(404, "REVIEW_REQUEST_NOT_FOUND", "The review request was not found.")
+                current_status = row["status"]
+                if decision == "revoke":
+                    if current_status != "COMPANY_CONFIRMED":
+                        raise CompanyReviewError(409, "NOT_CONFIRMED", "Only an active company-confirmed request can be revoked.")
+                    old_resolution = _json_field(row, "admin_resolution_json", {})
+                    resolution = {
+                        **old_resolution,
+                        "revoked_at": _iso(now),
+                        "revocation_note": review_note,
+                        "revoked_by_hash": operator_hash,
+                    }
+                    connection.execute(
+                        """
+                        UPDATE company_confirmation_requests
+                        SET status='REVOKED',admin_resolution_json=%s::jsonb,resolved_at=%s,
+                            confirmation_expires_at=%s
+                        WHERE request_id=%s
+                        """,
+                        (json.dumps(resolution, ensure_ascii=False, sort_keys=True), now, now, request_id),
+                    )
+                    _event(connection, request_id, "REVOKED", {"operator_hash": operator_hash})
+                    result_status = "REVOKED"
+                    final_claim_ids: list[str] = list(old_resolution.get("confirmed_claim_ids", []))
+                else:
+                    if current_status != "RESPONSE_RECEIVED_UNVERIFIED":
+                        raise CompanyReviewError(409, "RESPONSE_NOT_PENDING", "Only a received but unverified response can be confirmed or declined.")
+                    response = _json_field(row, "response_json", {})
+                    answers = response.get("responses", []) if isinstance(response, dict) else []
+                    answer_map = {
+                        answer.get("claim_id"): answer.get("decision")
+                        for answer in answers if isinstance(answer, dict)
+                    }
+                    claims = _json_field(row, "claims_json", [])
+                    valid_ids = {claim.get("claim_id") for claim in claims if isinstance(claim, dict)}
+                    if decision == "confirm":
+                        invalid = [item for item in confirmed_claim_ids if item not in valid_ids or answer_map.get(item) != "confirm"]
+                        if invalid:
+                            raise CompanyReviewError(
+                                400, "CLAIM_NOT_CONFIRMED_BY_REVIEWER",
+                                "Only claims explicitly marked 'confirm as written' by the reviewer may be published as company-confirmed.",
+                            )
+                    resolution = {
+                        "decision": decision,
+                        "confirmed_claim_ids": confirmed_claim_ids,
+                        "authority_evidence_url": evidence_url or None,
+                        "review_method": "manual_operator_review",
+                        "review_note": review_note,
+                        "resolved_at": _iso(now),
+                        "operator_hash": operator_hash,
+                    }
+                    expires = now + timedelta(days=90) if decision == "confirm" else None
+                    result_status = "COMPANY_CONFIRMED" if decision == "confirm" else "DECLINED"
+                    connection.execute(
+                        """
+                        UPDATE company_confirmation_requests
+                        SET status=%s,admin_resolution_json=%s::jsonb,resolved_at=%s,
+                            confirmation_expires_at=%s
+                        WHERE request_id=%s
+                        """,
+                        (result_status, json.dumps(resolution, ensure_ascii=False, sort_keys=True), now, expires, request_id),
+                    )
+                    _event(connection, request_id, result_status, {
+                        "confirmed_claim_ids": confirmed_claim_ids,
+                        "authority_evidence_url": evidence_url or None,
+                        "operator_hash": operator_hash,
+                    })
+                    final_claim_ids = list(confirmed_claim_ids)
+    finally:
+        store.close()
+    return {
+        "request_id": request_id,
+        "status": result_status,
+        "confirmed_claim_ids": final_claim_ids,
+        "confirmation_expires_at": _iso(now + timedelta(days=90)) if result_status == "COMPANY_CONFIRMED" else None,
+        "note": "The public status is scoped to the listed claims only. It is not a general endorsement of VERQIVIA.",
+    }
+
+
+def get_public_company_review_status(record_id: str) -> dict[str, Any]:
+    record_id = _text(record_id, "record_id", 64)
+    if not re.fullmatch(r"[A-Za-z0-9._:-]+", record_id):
+        raise CompanyReviewError(400, "INVALID_RECORD_ID", "The record ID is invalid.")
+    store = _db()
+    try:
+        with store._pool.connection() as connection:
+            resolved = connection.execute(
+                """
+                SELECT * FROM company_confirmation_requests
+                WHERE record_id=%s AND status IN ('COMPANY_CONFIRMED','REVOKED')
+                ORDER BY resolved_at DESC NULLS LAST,created_at DESC
+                LIMIT 1
+                """,
+                (record_id,),
+            ).fetchone()
+            if resolved:
+                status = resolved["status"]
+                resolution = _json_field(resolved, "admin_resolution_json", {}) or {}
+                claims = _json_field(resolved, "claims_json", [])
+                confirmed_ids = set(resolution.get("confirmed_claim_ids", []))
+                if status == "COMPANY_CONFIRMED" and resolved["confirmation_expires_at"] <= _now():
+                    status = "EXPIRED"
+                confirmed_claims = [
+                    {"claim_id": claim["claim_id"], "statement": claim["statement"]}
+                    for claim in claims
+                    if isinstance(claim, dict) and claim.get("claim_id") in confirmed_ids
+                ]
+                return {
+                    "record_id": record_id,
+                    "organization": resolved["organization_name"],
+                    "status": status,
+                    "confirmed_claims": confirmed_claims if status in {"COMPANY_CONFIRMED", "EXPIRED", "REVOKED"} else [],
+                    "authority_evidence_url": resolution.get("authority_evidence_url"),
+                    "review_method": resolution.get("review_method", "manual_operator_review"),
+                    "confirmed_at": resolution.get("resolved_at"),
+                    "expires_at": _iso(resolved["confirmation_expires_at"]) if resolved["confirmation_expires_at"] else None,
+                    "message": (
+                        "Only these specific claims were reviewed. This is not a general endorsement of VERQIVIA."
+                        if status == "COMPANY_CONFIRMED"
+                        else "No active company-confirmed status is currently in force for this record."
+                    ),
+                }
+            latest = connection.execute(
+                """
+                SELECT organization_name,status,created_at,sent_at,response_at,expires_at
+                FROM company_confirmation_requests
+                WHERE record_id=%s
+                ORDER BY created_at DESC
+                LIMIT 1
+                """,
+                (record_id,),
+            ).fetchone()
+            if not latest:
+                return {"record_id": record_id, "status": "NOT_REQUESTED", "confirmed_claims": []}
+            public_status = {
+                "QUEUED": "REQUEST_QUEUED",
+                "SENT": "REQUEST_SENT",
+                "DELIVERY_FAILED": "DELIVERY_FAILED",
+                "RESPONSE_RECEIVED_UNVERIFIED": "RESPONSE_RECEIVED_UNVERIFIED",
+                "DECLINED": "DECLINED",
+                "EXPIRED": "EXPIRED",
+                "REVOKED": "REVOKED",
+                "COMPANY_CONFIRMED": "COMPANY_CONFIRMED",
+            }.get(latest["status"], "AWAITING_COMPANY_CONFIRMATION")
+            return {
+                "record_id": record_id,
+                "organization": latest["organization_name"],
+                "status": public_status,
+                "confirmed_claims": [],
+                "message": "A request being sent or a response being received does not mean the organization has confirmed the claims.",
+            }
+    finally:
+        store.close()
