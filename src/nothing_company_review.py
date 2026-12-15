@@ -740,7 +740,9 @@ def get_public_company_review_status(record_id: str) -> dict[str, Any]:
                 confirmed_claims = [
                     {"claim_id": claim["claim_id"], "statement": claim["statement"]}
                     for claim in claims
-                    if isinstance(claim, dict) and claim.get("claim_id") in confirmed_ids
+                    if status == "COMPANY_CONFIRMED"
+                    and isinstance(claim, dict)
+                    and claim.get("claim_id") in confirmed_ids
                 ]
                 return {
                     "record_id": record_id,
