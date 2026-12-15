@@ -145,7 +145,9 @@
   }
 
   async function loadInvitation() {
-    state.api = String(window.NOTHING_ENROLLMENT_API_BASE || "").trim().replace(/\/+$/, "");
+    state.api = String(
+      window.NOTHING_COMPANY_REVIEW_API_BASE || window.NOTHING_ENROLLMENT_API_BASE || ""
+    ).trim().replace(/\/+$/, "");
     const fragment = new URLSearchParams(window.location.hash.replace(/^#/, ""));
     state.requestId = fragment.get("request_id") || "";
     state.token = fragment.get("token") || "";
