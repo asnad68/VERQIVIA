@@ -661,6 +661,18 @@ class PostgreSQLPersistenceIntegrationTests(unittest.TestCase):
             self.assertEqual(public["authority_evidence_url"], "https://example.com/corporate")
             self.assertIn("not a general endorsement", public["message"])
 
+            revoked = resolve_company_review_request("Bearer " + admin_token, {
+                "request_id": invitation_id,
+                "decision": "revoke",
+                "confirmed_claim_ids": [],
+                "authority_evidence_url": "",
+                "review_note": "The company confirmation is revoked after a follow-up evidence review.",
+            })
+            self.assertEqual(revoked["status"], "REVOKED")
+            public_after_revoke = get_public_company_review_status(record_id)
+            self.assertEqual(public_after_revoke["status"], "REVOKED")
+            self.assertEqual(public_after_revoke["confirmed_claims"], [])
+
     def test_migrations_and_basic_reads(self):
         with self.store._pool.connection() as connection:
             row = connection.execute(
