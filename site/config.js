@@ -1,7 +1,10 @@
 // Deployment configuration for the public VERQIVIA web application.
 window.NOTHING_API_BASE = "";
-// Set this to the public HTTPS API origin when live read access is deployed.
+// Set this to the public HTTPS API origin when live enrollment/domain-control access is deployed.
 window.NOTHING_ENROLLMENT_API_BASE = "";
+// Optional independent API origin for company review/email. Leave blank until a real backend is deployed.
+// This keeps the company-review portal fail-closed and allows the review service to be hosted separately.
+window.NOTHING_COMPANY_REVIEW_API_BASE = "";
 // Wallet access is fail-closed by default. Enable only after deployment security review
 // and after the public domain has been manually reviewed for MetaMask/Blockaid safety.
 window.NOTHING_WALLET_ENABLED = false;
