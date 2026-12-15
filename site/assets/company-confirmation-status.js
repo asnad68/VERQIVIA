@@ -2,7 +2,9 @@
   "use strict";
 
   const byId = (id) => document.getElementById(id);
-  const api = String(window.NOTHING_ENROLLMENT_API_BASE || "").trim().replace(/\/+$/, "");
+  const api = String(
+    window.NOTHING_COMPANY_REVIEW_API_BASE || window.NOTHING_ENROLLMENT_API_BASE || ""
+  ).trim().replace(/\/+$/, "");
   const labels = {
     NOT_REQUESTED: ["NOT REQUESTED", "No company-confirmation request has been sent.", "status-neutral"],
     REQUEST_QUEUED: ["REQUEST QUEUED", "The invitation is queued. This does not mean the organization has reviewed the record.", "status-warn"],
