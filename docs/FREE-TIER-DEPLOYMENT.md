@@ -80,6 +80,7 @@ The migration set also checks for the `nothing_app` and `nothing_payment` roles.
 ## Step 3 — Create the Render Free web service
 
 1. Create a Blueprint from the repository after this change is merged to `main`.
+   - **Account-level stop condition:** in the checked workspace, Render returned `need_payment_info` while planning the Free Blueprint. No service was created. If the same occurs, stop here; do not approve a paid resource or substitute invented connection strings. Complete the account requirement or use an independently authorized hosting option, then re-plan and verify the exact resource list.
 2. Carefully review the plan before applying it. It must show exactly one web service named `verqivia-enrollment-gateway`, plan `free`, and **no Postgres database or other paid resource**.
 3. Supply the `NOTHING_POSTGRES_DSN` value when Render requests it. It must use the `nothing_app` role, not the migration role.
 4. The Blueprint generates `NOTHING_DOMAIN_CHALLENGE_SECRET` on Render. Do not copy it into GitHub.
