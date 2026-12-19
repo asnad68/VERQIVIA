@@ -15,7 +15,9 @@
     DECLINED: ["DECLINED", "The organization declined to confirm the reviewed claims.", "status-neutral"],
     EXPIRED: ["CONFIRMATION EXPIRED", "The prior scoped confirmation has expired and is no longer active.", "status-warn"],
     REVOKED: ["CONFIRMATION REVOKED", "The prior scoped confirmation has been revoked and is no longer active.", "status-bad"],
-    AWAITING_COMPANY_CONFIRMATION: ["AWAITING COMPANY CONFIRMATION", "No active company confirmation is recorded.", "status-neutral"]
+    AWAITING_COMPANY_CONFIRMATION: ["AWAITING COMPANY CONFIRMATION", "No active company confirmation is recorded.", "status-neutral"],
+    API_NOT_CONFIGURED: ["LIVE STATUS NOT CONNECTED", "The public page is not connected to a live company-review API. This record is a static demo; no live company confirmation can be checked here.", "status-warn"],
+    STATUS_UNAVAILABLE: ["LIVE STATUS UNAVAILABLE", "The live company-review service could not be reached. Do not treat this page as proof of company confirmation.", "status-warn"]
   };
 
   function setText(id, value) {
@@ -72,7 +74,13 @@
   }
 
   async function loadStatus(recordId) {
-    if (!api || !/^https:\/\//i.test(api)) return;
+    if (!api || !/^https:\/\//i.test(api)) {
+      renderStatus({
+        status: "API_NOT_CONFIGURED",
+        message: "The public page is not connected to a live company-review API. This record is a static demo; no live company confirmation can be checked here."
+      });
+      return;
+    }
     const panel = byId("live-company-review-status");
     if (panel) panel.hidden = false;
     setText("live-company-review-message", "Checking the live company-review status…");
@@ -95,18 +103,20 @@
       renderStatus(body.data);
     } catch {
       renderStatus({
-        status: "AWAITING_COMPANY_CONFIRMATION",
-        message: "The live company-review status could not be retrieved. No new confirmation is inferred from this error."
+        status: "STATUS_UNAVAILABLE",
+        message: "The live company-review status could not be retrieved. Do not treat this page as proof of company confirmation."
       });
-      if (badge) {
-        badge.textContent = "STATUS UNAVAILABLE";
-        badge.className = "status status-warn";
-      }
     }
   }
 
   function observeRecord() {
-    if (!api) return;
+    if (!api || !/^https:\/\//i.test(api)) {
+      renderStatus({
+        status: "API_NOT_CONFIGURED",
+        message: "The public page is not connected to a live company-review API. This record is a static demo; no live company confirmation can be checked here."
+      });
+      return;
+    }
     const target = byId("identity-id");
     if (!target) return;
     let lastId = "";
