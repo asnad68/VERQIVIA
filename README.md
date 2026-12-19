@@ -85,6 +85,7 @@ See:
 - `docs/DOMAIN-VERIFICATION-EXPIRY.md` — explicit claim/domain validity-window behavior, expected states, and the remaining live DNS/domain-control gate.
 - `docs/DOMAIN-VERIFICATION-RENEWAL-DESIGN.md` — safe renewal design and acceptance gates; design only, not an implemented endpoint.
 - `docs/FREE-TIER-DEPLOYMENT.md` — no-cost pilot deployment topology, Supabase setup, manual migrations, and operational limits.
+- `docs/RELEASE-READINESS.md` — current separation between automated test evidence and the external steps required before a live email/backend release.
 - `docs/COMPANY-CONFIRMATION-OUTREACH.md` — company-review states, no-DNS manual review, official contact safeguards, and evidence requirements.
 
 ### Why this can matter to a large company
