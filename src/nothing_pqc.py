@@ -12,7 +12,7 @@ from __future__ import annotations
 import base64
 import binascii
 import re
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Mapping
 
 from cryptography.exceptions import InvalidSignature
@@ -358,26 +358,27 @@ def verify_mldsa65_envelope(
             "reason": "proof was created at or after PQC key expiry",
         }
 
-    if at_time is not None:
-        observed = _parse_datetime(at_time, "at_time")
-        if valid_from and observed < valid_from:
-            return {
-                "valid": False, "profile": PQC_PROFILE, "algorithm": PQC_PROOF_TYPE,
-                "checks": {"structure": True, "resource_hash": True, "issuer_key": False, "signature": False},
-                "reason": "PQC key was not yet valid at the requested verification time",
-            }
-        if valid_until and observed >= valid_until:
-            return {
-                "valid": False, "profile": PQC_PROFILE, "algorithm": PQC_PROOF_TYPE,
-                "checks": {"structure": True, "resource_hash": True, "issuer_key": False, "signature": False},
-                "reason": "PQC key was expired at the requested verification time",
-            }
-        if created > observed:
-            return {
-                "valid": False, "profile": PQC_PROFILE, "algorithm": PQC_PROOF_TYPE,
-                "checks": {"structure": True, "resource_hash": True, "issuer_key": True, "signature": False},
-                "reason": "proof was created after the requested verification time",
-            }
+    # A caller may request a specific historical observation time. If omitted,
+    # use the current UTC time so a future-dated proof never passes by default.
+    observed = _parse_datetime(at_time, "at_time") if at_time is not None else datetime.now(timezone.utc)
+    if valid_from and observed < valid_from:
+        return {
+            "valid": False, "profile": PQC_PROFILE, "algorithm": PQC_PROOF_TYPE,
+            "checks": {"structure": True, "resource_hash": True, "issuer_key": False, "signature": False},
+            "reason": "PQC key was not yet valid at the requested verification time",
+        }
+    if valid_until and observed >= valid_until:
+        return {
+            "valid": False, "profile": PQC_PROFILE, "algorithm": PQC_PROOF_TYPE,
+            "checks": {"structure": True, "resource_hash": True, "issuer_key": False, "signature": False},
+            "reason": "PQC key was expired at the requested verification time",
+        }
+    if created > observed:
+        return {
+            "valid": False, "profile": PQC_PROFILE, "algorithm": PQC_PROOF_TYPE,
+            "checks": {"structure": True, "resource_hash": True, "issuer_key": True, "signature": False},
+            "reason": "proof was created after the requested verification time",
+        }
 
     public_bytes = _decode_b64url(
         key["public_key"], "PQC key public_key", MLDSA65_PUBLIC_KEY_BYTES
