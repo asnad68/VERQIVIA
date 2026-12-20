@@ -1,0 +1,219 @@
+name: Deploy free Cloudflare company-review API
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: verqivia-cloudflare-company-review
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      - name: Validate credentials before creating resources
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          RESEND_KEY: ${{ secrets.RESEND_API_KEY }}
+          ADMIN_TOKEN: ${{ secrets.NOTHING_COMPANY_REVIEW_ADMIN_TOKEN }}
+          REVIEW_SECRET: ${{ secrets.NOTHING_COMPANY_REVIEW_SECRET }}
+          TEST_RECIPIENT: ${{ secrets.NOTHING_EMAIL_TEST_RECIPIENT }}
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Add the CLOUDFLARE_API_TOKEN repository secret first."; exit 1; }
+          test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "::error::Add the CLOUDFLARE_ACCOUNT_ID repository secret first."; exit 1; }
+          test -n "$RESEND_KEY" || { echo "::error::Add the RESEND_API_KEY repository secret first."; exit 1; }
+          test -n "$ADMIN_TOKEN" || { echo "::error::Add the NOTHING_COMPANY_REVIEW_ADMIN_TOKEN repository secret first."; exit 1; }
+          test "${#ADMIN_TOKEN}" -ge 32 || { echo "::error::The admin token must be at least 32 characters."; exit 1; }
+          test -n "$REVIEW_SECRET" || { echo "::error::Add the NOTHING_COMPANY_REVIEW_SECRET repository secret first."; exit 1; }
+          test "${#REVIEW_SECRET}" -ge 32 || { echo "::error::The review secret must be at least 32 characters."; exit 1; }
+          test "$ADMIN_TOKEN" != "$REVIEW_SECRET" || { echo "::error::Use different admin and OTP secrets."; exit 1; }
+          test -n "$TEST_RECIPIENT" || { echo "::error::Add the NOTHING_EMAIL_TEST_RECIPIENT repository secret first."; exit 1; }
+          echo "Required secrets are present; secret values are not printed."
+
+      - name: Confirm the Workers subdomain is ready
+        id: subdomain
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          RESPONSE="$(curl --fail-with-body --silent --show-error \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain")"
+          VALUE="$(printf '%s' "$RESPONSE" | jq -r 'if .success then (.result.subdomain // empty) else empty end')"
+          test -n "$VALUE" || { echo "::error::Enable a workers.dev subdomain in Cloudflare, then rerun this workflow."; exit 1; }
+          echo "value=$VALUE" >> "$GITHUB_OUTPUT"
+
+      - name: Find or create the free D1 database
+        id: d1
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          API="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database"
+          LIST="$(curl --fail-with-body --silent --show-error -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$API")"
+          DB_ID="$(printf '%s' "$LIST" | jq -r 'if .success then ([.result[]? | select(.name=="verqivia-company-review-db")][0] | .uuid // .database_id // empty) else empty end')"
+          if [ -z "$DB_ID" ]; then
+            CREATED="$(curl --fail-with-body --silent --show-error -X POST "$API" \
+              -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+              -H "Content-Type: application/json" \
+              --data '{"name":"verqivia-company-review-db","primary_location_hint":"weur"}')"
+            DB_ID="$(printf '%s' "$CREATED" | jq -r 'if .success and .result then (.result.uuid // .result.database_id // empty) else empty end')"
+          fi
+          test -n "$DB_ID" || { echo "::error::Cloudflare did not return the D1 database ID."; exit 1; }
+          echo "database_id=$DB_ID" >> "$GITHUB_OUTPUT"
+          echo "D1 database is ready."
+
+      - name: Prepare deployment configuration
+        shell: bash
+        env:
+          D1_ID: ${{ steps.d1.outputs.database_id }}
+        run: |
+          set -euo pipefail
+          cp wrangler.toml wrangler.deploy.toml
+          sed -i "s/00000000-0000-0000-0000-000000000000/$D1_ID/" wrangler.deploy.toml
+          grep -q "$D1_ID" wrangler.deploy.toml
+
+      - name: Install Wrangler
+        run: npm install --global wrangler@4
+
+      - name: Apply database migrations
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: wrangler d1 migrations apply verqivia-company-review-db --remote --config wrangler.deploy.toml
+
+      - name: Deploy company-review API
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: wrangler deploy --config wrangler.deploy.toml
+
+      - name: Configure server-side secrets
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          RESEND_KEY: ${{ secrets.RESEND_API_KEY }}
+          ADMIN_TOKEN: ${{ secrets.NOTHING_COMPANY_REVIEW_ADMIN_TOKEN }}
+          REVIEW_SECRET: ${{ secrets.NOTHING_COMPANY_REVIEW_SECRET }}
+          TEST_RECIPIENT: ${{ secrets.NOTHING_EMAIL_TEST_RECIPIENT }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$RESEND_KEY" | wrangler secret put RESEND_API_KEY --config wrangler.deploy.toml
+          printf '%s' "$ADMIN_TOKEN" | wrangler secret put NOTHING_COMPANY_REVIEW_ADMIN_TOKEN --config wrangler.deploy.toml
+          printf '%s' "$REVIEW_SECRET" | wrangler secret put NOTHING_COMPANY_REVIEW_SECRET --config wrangler.deploy.toml
+          printf '%s' "$TEST_RECIPIENT" | wrangler secret put NOTHING_EMAIL_TEST_RECIPIENT --config wrangler.deploy.toml
+          rm -f wrangler.deploy.toml
+
+      - name: Build and verify Worker URL
+        id: worker_url
+        shell: bash
+        env:
+          SUBDOMAIN: ${{ steps.subdomain.outputs.value }}
+        run: |
+          set -euo pipefail
+          URL="https://verqivia-company-review.$SUBDOMAIN.workers.dev"
+          echo "origin=$URL" >> "$GITHUB_OUTPUT"
+          curl --retry 5 --retry-delay 2 --retry-all-errors --fail-with-body --silent --show-error "$URL/readyz" > /tmp/verqivia-ready.json
+          jq -e '.status == "ready" and .database == true' /tmp/verqivia-ready.json > /dev/null
+          echo "Worker and database readiness check passed."
+
+      - name: Send provider smoke test (not proof of inbox delivery)
+        id: email_test
+        continue-on-error: true
+        shell: bash
+        env:
+          ADMIN_TOKEN: ${{ secrets.NOTHING_COMPANY_REVIEW_ADMIN_TOKEN }}
+          API_ORIGIN: ${{ steps.worker_url.outputs.origin }}
+        run: |
+          set -euo pipefail
+          HTTP_CODE="$(curl --silent --show-error --output /tmp/verqivia-email-test.json --write-out '%{http_code}' \
+            -X POST -H "Authorization: Bearer $ADMIN_TOKEN" \
+            -H "Content-Type: application/json" -d '{}' \
+            "$API_ORIGIN/v1/admin/email/test" || true)"
+          if [ "$HTTP_CODE" = "200" ] && jq -e '.data.status == "accepted_by_provider"' /tmp/verqivia-email-test.json > /dev/null; then
+            echo "Resend accepted the test request. Inbox delivery still needs human confirmation."
+          else
+            echo "::warning::The test email was not accepted by the provider. The API remains deployed, but do not use company outreach."
+            echo "HTTP status: ${HTTP_CODE:-request-failed}"
+            exit 1
+          fi
+
+      - name: Connect public site to the deployed API
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          API_ORIGIN: ${{ steps.worker_url.outputs.origin }}
+        run: |
+          set -euo pipefail
+          CONTENTS_API="https://api.github.com/repos/$GITHUB_REPOSITORY/contents/site/config.js"
+          CURRENT="$(curl --fail-with-body --silent --show-error \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" "$CONTENTS_API?ref=main")"
+          FILE_SHA="$(printf '%s' "$CURRENT" | jq -r '.sha // empty')"
+          test -n "$FILE_SHA" || { echo "::error::Could not read the public site configuration."; exit 1; }
+          printf '%s' "$CURRENT" | jq -r '.content' | base64 --decode > /tmp/verqivia-config-before.js
+          sed -E "s#^window\.NOTHING_COMPANY_REVIEW_API_BASE = .*;#window.NOTHING_COMPANY_REVIEW_API_BASE = \"$API_ORIGIN\";#" \
+            /tmp/verqivia-config-before.js > /tmp/verqivia-config-after.js
+          grep -q "^window.NOTHING_COMPANY_REVIEW_API_BASE = \"$API_ORIGIN\";" /tmp/verqivia-config-after.js || {
+            echo "::error::The company-review API config line could not be updated safely."; exit 1;
+          }
+          if cmp -s /tmp/verqivia-config-before.js /tmp/verqivia-config-after.js; then
+            echo "Public site already points to this Worker."
+          else
+            NEW_CONTENT="$(base64 -w0 /tmp/verqivia-config-after.js)"
+            jq -n --arg message "Connect public VERQIVIA site to company-review API" \
+              --arg content "$NEW_CONTENT" --arg sha "$FILE_SHA" --arg branch "main" \
+              '{message:$message,content:$content,sha:$sha,branch:$branch}' > /tmp/verqivia-config-payload.json
+            curl --fail-with-body --silent --show-error -X PUT "$CONTENTS_API" \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "Content-Type: application/json" \
+              --data-binary @/tmp/verqivia-config-payload.json > /dev/null
+            echo "Public API origin was recorded in site/config.js."
+          fi
+          curl --fail-with-body --silent --show-error -X POST \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/workflows/deploy-pages.yml/dispatches" \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -H "Content-Type: application/json" --data '{"ref":"main"}'
+          echo "GitHub Pages deploy was dispatched."
+
+      - name: Publish deployment summary
+        if: always()
+        shell: bash
+        env:
+          API_ORIGIN: ${{ steps.worker_url.outputs.origin }}
+          EMAIL_TEST_OUTCOME: ${{ steps.email_test.outcome }}
+        run: |
+          {
+            echo "## VERQIVIA company-review API"
+            echo
+            echo "- Worker origin: ${API_ORIGIN:-not available}"
+            echo "- Readiness URL: ${API_ORIGIN:+$API_ORIGIN/readyz}"
+            echo "- Test email API result: ${EMAIL_TEST_OUTCOME:-not run}"
+            echo "- Company-review invitations remain disabled by default."
+            echo "- The initial Resend test recipient is a simulator, not a real inbox."
+            echo "- Before outreach, verify a sender domain and rerun the provider test to a real inbox you control."
+            echo "- Do not enable company outreach until a sender domain you control is verified and the test inbox receives the message."
+          } >> "$GITHUB_STEP_SUMMARY"

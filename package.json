@@ -1,0 +1,10 @@
+{
+  "name": "verqivia-company-review-worker",
+  "private": true,
+  "scripts": {
+    "test:worker": "node --test workers/company-review/index.test.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
