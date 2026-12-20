@@ -23,7 +23,14 @@ function jsonResponse(payload, status = 200, corsHeaders = {}) {
 }
 function errorPayload(status, code, detail) {
   const title = ({400:"Bad Request",403:"Forbidden",404:"Not Found",409:"Conflict",410:"Gone",413:"Payload Too Large",429:"Too Many Requests",500:"Internal Server Error",502:"Bad Gateway",503:"Service Unavailable"})[status] || "Error";
-  return { type: "about:blank", title, status, code, detail };
+  return {
+    error: { code, detail, status },
+    type: "about:blank",
+    title,
+    status,
+    code,
+    detail,
+  };
 }
 function text(value, field, maximum, minimum = 1) {
   if (typeof value !== "string") throw new ApiError(400, "INVALID_REQUEST", field + " must be text.");
