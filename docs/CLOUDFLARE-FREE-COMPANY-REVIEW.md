@@ -25,25 +25,25 @@ These account steps require the project owner's Cloudflare and Resend logins; cr
    - `RESEND_API_KEY`: a Resend API key.
    - `NOTHING_COMPANY_REVIEW_ADMIN_TOKEN`: a new random secret at least 32 characters long.
    - `NOTHING_COMPANY_REVIEW_SECRET`: a different new random secret at least 32 characters long; it salts one-time-code hashes.
-   - `NOTHING_EMAIL_TEST_RECIPIENT`: an email inbox you control and can check.
+   - `NOTHING_EMAIL_TEST_RECIPIENT`: initially set this to `delivered@resend.dev`, Resend's documented test-delivery recipient. This simulates a provider delivery event; it is not your real inbox.
    
    Use a password manager to generate the two random secrets. Never paste them into an issue, pull request, source file, or this chat.
-4. After the Cloudflare code is merged into `main`, open **Actions → Deploy free Cloudflare company-review API → Run workflow**. The workflow validates all required secrets before it creates anything; finds or creates one D1 database; applies the schema; deploys the Worker; stores secrets; checks live readiness; attempts one test message to the configured mailbox; connects the public site to the deployed HTTPS API; and dispatches the GitHub Pages deployment.
+4. After the Cloudflare code is merged into `main`, open **Actions → Deploy free Cloudflare company-review API → Run workflow**. The workflow validates all required secrets before it creates anything; finds or creates one D1 database; applies the schema; deploys the Worker; stores secrets; checks live readiness; attempts one Resend provider smoke test; connects the public site to the deployed HTTPS API; and dispatches the GitHub Pages deployment.
 5. The workflow summary prints the Worker origin. A successful readiness response means the Worker can reach D1; it does not prove email delivery or company-confirmation validity.
 
 The workflow creates only one D1 database and one Worker. It does not create Render, Supabase, PostgreSQL, wallet, billing, or identity-enrollment resources. It does not turn on company-review outreach.
 
 ## Email setup and test result
 
-The initial sender is `VERQIVIA <onboarding@resend.dev>`; the invitation flag stays false. The workflow attempts one email to `NOTHING_EMAIL_TEST_RECIPIENT`. If Resend accepts the request, the workflow reports provider acceptance, **not** inbox delivery. Check the controlled inbox and Resend's delivery logs manually.
+The initial sender is `VERQIVIA <onboarding@resend.dev>`; the invitation flag stays false. Use `delivered@resend.dev` as the initial `NOTHING_EMAIL_TEST_RECIPIENT`: Resend documents this address for simulating a delivered test. The workflow verifies that the API request is accepted by Resend; it does **not** verify delivery to a real mailbox.
 
-Resend's test sender is only for isolated tests and must not be used for company outreach. If the test send fails because Resend requires a verified sender domain, the API can still be deployed, but do not use invitations yet.
+Resend's test sender is only for isolated tests and must not be used for company outreach. Once a sender domain you control is verified, change the `NOTHING_EMAIL_TEST_RECIPIENT` GitHub secret to a real inbox you control, rerun the workflow, and manually confirm that the email arrived and appears in provider logs. If a provider test fails, the API can still be deployed, but do not use invitations.
 
 Before real company outreach:
 
 1. Verify a sender domain that VERQIVIA controls in Resend, including the exact DNS records supplied by Resend.
 2. Update `NOTHING_EMAIL_FROM` and `NOTHING_COMPANY_REVIEW_SENDER_DOMAIN` in `wrangler.toml` to that verified domain/address.
-3. Change `NOTHING_COMPANY_REVIEW_ENABLED` from `"false"` to `"true"` only after a real test reaches the controlled inbox, then merge the change and rerun the deployment workflow.
+3. Change the `NOTHING_EMAIL_TEST_RECIPIENT` secret to an inbox you control, rerun the workflow, and verify actual receipt. Only after that, change `NOTHING_COMPANY_REVIEW_ENABLED` from `"false"` to `"true"`, then merge the change and rerun the deployment workflow.
 4. Independently validate the official recipient and evidence for each requested claim. Do not send an invitation to SpaceX or another organization before these checks.
 
 ## Safety properties
