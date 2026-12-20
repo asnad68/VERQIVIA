@@ -141,7 +141,11 @@ function emailConfig(env, live = false) {
   if (!apiKey || !sender || /[\r\n]/.test(sender) || sender.length > 254) throw new ApiError(503, "EMAIL_NOT_CONFIGURED", "Email delivery is not configured on this deployment.");
   if (live) {
     if (!["1","true","yes"].includes(String(env.NOTHING_COMPANY_REVIEW_ENABLED || "false").toLowerCase())) throw new ApiError(503, "COMPANY_REVIEW_DISABLED", "Company-review email requests are disabled.");
-    const senderDomain = normalizeDomain(env.NOTHING_COMPANY_REVIEW_SENDER_DOMAIN || "");
+    const rawSenderDomain = String(env.NOTHING_COMPANY_REVIEW_SENDER_DOMAIN || "").trim();
+    if (!rawSenderDomain) {
+      throw new ApiError(503, "SENDER_DOMAIN_NOT_CONFIGURED", "A verified sender domain must be configured before company-review invitations are enabled.");
+    }
+    const senderDomain = normalizeDomain(rawSenderDomain);
     const fromMatch = /<([^<>]+)>/.exec(sender);
     const fromAddress = normalizeEmail(fromMatch ? fromMatch[1] : sender, senderDomain);
     if (fromAddress.split("@")[1] !== senderDomain) throw new ApiError(503, "SENDER_DOMAIN_NOT_CONFIGURED", "The sender address must match the configured review-mail domain.");
