@@ -19,23 +19,24 @@ These account steps require the project owner's Cloudflare and Resend logins; cr
 
 1. Create/sign in to a Cloudflare account and enable the account's `workers.dev` subdomain if Cloudflare prompts for it.
 2. In Cloudflare, create an API token with permission to **edit Workers scripts**, **edit D1**, and **read account settings** (needed to confirm the `workers.dev` subdomain). Restrict it to the account that will host VERQIVIA.
-3. In the GitHub repository, open **Settings → Secrets and variables → Actions → New repository secret** and add these six secrets:
+3. In the GitHub repository, open **Settings → Secrets and variables → Actions → New repository secret** and add these five required deployment secrets:
    - `CLOUDFLARE_API_TOKEN`: token created in step 2.
    - `CLOUDFLARE_ACCOUNT_ID`: the account ID displayed in Cloudflare.
-   - `RESEND_API_KEY`: a Resend API key.
    - `NOTHING_COMPANY_REVIEW_ADMIN_TOKEN`: a new random secret at least 32 characters long.
    - `NOTHING_COMPANY_REVIEW_SECRET`: a different new random secret at least 32 characters long; it salts one-time-code hashes.
    - `NOTHING_EMAIL_TEST_RECIPIENT`: initially set this to `delivered@resend.dev`, Resend's documented test-delivery recipient. This simulates a provider delivery event; it is not your real inbox.
+
+   `RESEND_API_KEY` is optional for the initial Cloudflare deployment. Without it, the Worker and D1 database can be deployed and checked, but email sending and the provider smoke test remain unavailable. Add this secret later when a valid Resend key is ready; never use a placeholder or fake key.
    
    Use a password manager to generate the two random secrets. Never paste them into an issue, pull request, source file, or this chat.
-4. After the Cloudflare code is merged into `main`, open **Actions → Deploy free Cloudflare company-review API → Run workflow**. The workflow validates all required secrets before it creates anything; finds or creates one D1 database; applies the schema; deploys the Worker; stores secrets; checks live readiness; attempts one Resend provider smoke test; connects the public site to the deployed HTTPS API; and dispatches the GitHub Pages deployment.
+4. After the Cloudflare code is merged into `main`, open **Actions → Deploy free Cloudflare company-review API → Run workflow**. The workflow validates the required deployment secrets before it creates anything; finds or creates one D1 database; applies the schema; deploys the Worker; stores configured secrets; checks live readiness; runs the Resend provider smoke test only when `RESEND_API_KEY` is present; connects the public site to the deployed HTTPS API; and dispatches the GitHub Pages deployment.
 5. The workflow summary prints the Worker origin. A successful readiness response means the Worker can reach D1; it does not prove email delivery or company-confirmation validity.
 
 The workflow creates only one D1 database and one Worker. It does not create Render, Supabase, PostgreSQL, wallet, billing, or identity-enrollment resources. It does not turn on company-review outreach.
 
 ## Email setup and test result
 
-The initial sender is `VERQIVIA <onboarding@resend.dev>`; the invitation flag stays false. Use `delivered@resend.dev` as the initial `NOTHING_EMAIL_TEST_RECIPIENT`: Resend documents this address for simulating a delivered test. The workflow verifies that the API request is accepted by Resend; it does **not** verify delivery to a real mailbox.
+The initial sender is `VERQIVIA <onboarding@resend.dev>`; the invitation flag stays false. If `RESEND_API_KEY` has not been configured, the deployment skips the provider smoke test and email sending remains unavailable. When a valid key is later added, use `delivered@resend.dev` as the initial `NOTHING_EMAIL_TEST_RECIPIENT`: Resend documents this address for simulating a delivered test. The workflow verifies that the API request is accepted by Resend; it does **not** verify delivery to a real mailbox.
 
 Resend's test sender is only for isolated tests and must not be used for company outreach. Once a sender domain you control is verified, change the `NOTHING_EMAIL_TEST_RECIPIENT` GitHub secret to a real inbox you control, rerun the workflow, and manually confirm that the email arrived and appears in provider logs. If a provider test fails, the API can still be deployed, but do not use invitations.
 
