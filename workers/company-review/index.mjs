@@ -445,11 +445,12 @@ async function resolveRequest(request, env, payload) {
   if (!row) throw new ApiError(404, "REVIEW_REQUEST_NOT_FOUND", "The review request was not found.");
   const at = nowIso();
   const operatorHash = await hashHex(supplied);
+  const operationId = crypto.randomUUID();
   let resolution, resultStatus, expectedStatus, finalClaimIds = [], expires = null;
   if (decision === "revoke") {
     if (row.status !== "COMPANY_CONFIRMED") throw new ApiError(409, "NOT_CONFIRMED", "Only an active company-confirmed request can be revoked.");
     const previous = jsonField(row.admin_resolution_json, {}) || {};
-    resolution = { ...previous, revoked_at: at, revocation_note: reviewNote, revoked_by_hash: operatorHash };
+    resolution = { ...previous, operation_id: operationId, revoked_at: at, revocation_note: reviewNote, revoked_by_hash: operatorHash };
     resultStatus = "REVOKED"; expectedStatus = "COMPANY_CONFIRMED";
     finalClaimIds = Array.isArray(previous.confirmed_claim_ids) ? previous.confirmed_claim_ids : [];
     expires = at;
@@ -461,7 +462,7 @@ async function resolveRequest(request, env, payload) {
     const claims = jsonField(row.claims_json, []);
     const validIds = new Set(claims.filter((claim) => claim && typeof claim === "object").map((claim) => claim.claim_id));
     if (decision === "confirm" && confirmedIds.some((claimId) => !validIds.has(claimId) || answerMap.get(claimId) !== "confirm")) throw new ApiError(400, "CLAIM_NOT_CONFIRMED_BY_REVIEWER", "Only claims explicitly marked 'confirm as written' by the reviewer may be published as company-confirmed.");
-    resolution = { decision, confirmed_claim_ids: confirmedIds, authority_evidence_url: evidenceUrl || null, review_method: "manual_operator_review",
+    resolution = { operation_id: operationId, decision, confirmed_claim_ids: confirmedIds, authority_evidence_url: evidenceUrl || null, review_method: "manual_operator_review",
       review_note: reviewNote, resolved_at: at, operator_hash: operatorHash };
     resultStatus = decision === "confirm" ? "COMPANY_CONFIRMED" : "DECLINED";
     expectedStatus = "RESPONSE_RECEIVED_UNVERIFIED";
@@ -469,10 +470,34 @@ async function resolveRequest(request, env, payload) {
     finalClaimIds = confirmedIds.slice();
   }
   const resolutionJson = JSON.stringify(resolution);
-  const updated = await db.prepare("UPDATE company_confirmation_requests SET status=?,admin_resolution_json=?,resolved_at=?,confirmation_expires_at=?,updated_at=? WHERE request_id=? AND status=?")
-    .bind(resultStatus, resolutionJson, at, expires, at, id, expectedStatus).run();
-  if (!updated.meta || updated.meta.changes !== 1) throw new ApiError(409, "REQUEST_CHANGED", "The review request changed before this decision could be saved. Reload the request.");
-  await event(db, id, resultStatus, { confirmed_claim_ids: finalClaimIds, authority_evidence_url: evidenceUrl || null, operator_hash: operatorHash }, at);
+  const updateStatement = db.prepare("UPDATE company_confirmation_requests SET status=?,admin_resolution_json=?,resolved_at=?,confirmation_expires_at=?,updated_at=? WHERE request_id=? AND status=?")
+    .bind(resultStatus, resolutionJson, at, expires, at, id, expectedStatus);
+  const auditPayload = {
+    operation_id: operationId,
+    confirmed_claim_ids: finalClaimIds,
+    authority_evidence_url: evidenceUrl || null,
+    operator_hash: operatorHash,
+  };
+  // D1 batch is transactional. The audit insert requires the exact resolution written
+  // by this operation; if the request changed concurrently or the audit insert fails,
+  // the NOT NULL constraint or the database error rolls the whole batch back.
+  const auditStatement = db.prepare(
+    "INSERT INTO company_confirmation_events(request_id,event_type,payload_json,occurred_at) VALUES ((SELECT request_id FROM company_confirmation_requests WHERE request_id=? AND status=? AND admin_resolution_json=?),?,?,?)"
+  ).bind(id, resultStatus, resolutionJson, resultStatus, JSON.stringify(auditPayload), at);
+  let results;
+  try {
+    results = await db.batch([updateStatement, auditStatement]);
+  } catch {
+    const current = await db.prepare("SELECT status FROM company_confirmation_requests WHERE request_id=?").bind(id).first();
+    if (!current || current.status !== expectedStatus) {
+      throw new ApiError(409, "REQUEST_CHANGED", "The review request changed before this decision could be saved. Reload the request.");
+    }
+    throw new ApiError(503, "AUDIT_WRITE_FAILED", "The decision was not saved because its audit record could not be stored.");
+  }
+  if (!results?.[0]?.meta || results[0].meta.changes !== 1 ||
+      !results?.[1]?.meta || results[1].meta.changes !== 1) {
+    throw new ApiError(503, "AUDIT_WRITE_FAILED", "The decision was not saved because its audit record could not be stored.");
+  }
   return { request_id: id, status: resultStatus, confirmed_claim_ids: finalClaimIds, confirmation_expires_at: resultStatus === "COMPANY_CONFIRMED" ? expires : null,
     note: "The public status is scoped to the listed claims only. It is not a general endorsement of VERQIVIA." };
 }
