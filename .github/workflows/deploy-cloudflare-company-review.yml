@@ -25,6 +25,7 @@ jobs:
           node-version: "22"
 
       - name: Validate credentials before creating resources
+        id: credentials
         shell: bash
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -37,14 +38,20 @@ jobs:
           set -euo pipefail
           test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Add the CLOUDFLARE_API_TOKEN repository secret first."; exit 1; }
           test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "::error::Add the CLOUDFLARE_ACCOUNT_ID repository secret first."; exit 1; }
-          test -n "$RESEND_KEY" || { echo "::error::Add the RESEND_API_KEY repository secret first."; exit 1; }
           test -n "$ADMIN_TOKEN" || { echo "::error::Add the NOTHING_COMPANY_REVIEW_ADMIN_TOKEN repository secret first."; exit 1; }
           test "${#ADMIN_TOKEN}" -ge 32 || { echo "::error::The admin token must be at least 32 characters."; exit 1; }
           test -n "$REVIEW_SECRET" || { echo "::error::Add the NOTHING_COMPANY_REVIEW_SECRET repository secret first."; exit 1; }
           test "${#REVIEW_SECRET}" -ge 32 || { echo "::error::The review secret must be at least 32 characters."; exit 1; }
           test "$ADMIN_TOKEN" != "$REVIEW_SECRET" || { echo "::error::Use different admin and OTP secrets."; exit 1; }
           test -n "$TEST_RECIPIENT" || { echo "::error::Add the NOTHING_EMAIL_TEST_RECIPIENT repository secret first."; exit 1; }
-          echo "Required secrets are present; secret values are not printed."
+          if [ -n "$RESEND_KEY" ]; then
+            echo "resend_present=true" >> "$GITHUB_OUTPUT"
+            echo "Resend API key is configured."
+          else
+            echo "resend_present=false" >> "$GITHUB_OUTPUT"
+            echo "Resend API key is absent; email sending will remain unavailable."
+          fi
+          echo "Required deployment secrets are present; secret values are not printed."
 
       - name: Confirm the Workers subdomain is ready
         id: subdomain
@@ -119,7 +126,11 @@ jobs:
           TEST_RECIPIENT: ${{ secrets.NOTHING_EMAIL_TEST_RECIPIENT }}
         run: |
           set -euo pipefail
-          printf '%s' "$RESEND_KEY" | wrangler secret put RESEND_API_KEY --config wrangler.deploy.toml
+          if [ -n "$RESEND_KEY" ]; then
+            printf '%s' "$RESEND_KEY" | wrangler secret put RESEND_API_KEY --config wrangler.deploy.toml
+          else
+            echo "RESEND_API_KEY is not set; no email provider secret was installed."
+          fi
           printf '%s' "$ADMIN_TOKEN" | wrangler secret put NOTHING_COMPANY_REVIEW_ADMIN_TOKEN --config wrangler.deploy.toml
           printf '%s' "$REVIEW_SECRET" | wrangler secret put NOTHING_COMPANY_REVIEW_SECRET --config wrangler.deploy.toml
           printf '%s' "$TEST_RECIPIENT" | wrangler secret put NOTHING_EMAIL_TEST_RECIPIENT --config wrangler.deploy.toml
@@ -139,6 +150,7 @@ jobs:
           echo "Worker and database readiness check passed."
 
       - name: Send provider smoke test (not proof of inbox delivery)
+        if: ${{ steps.credentials.outputs.resend_present == 'true' }}
         id: email_test
         continue-on-error: true
         shell: bash
@@ -205,13 +217,16 @@ jobs:
         env:
           API_ORIGIN: ${{ steps.worker_url.outputs.origin }}
           EMAIL_TEST_OUTCOME: ${{ steps.email_test.outcome }}
+          RESEND_PRESENT: ${{ steps.credentials.outputs.resend_present }}
         run: |
           {
             echo "## VERQIVIA company-review API"
             echo
             echo "- Worker origin: ${API_ORIGIN:-not available}"
             echo "- Readiness URL: ${API_ORIGIN:+$API_ORIGIN/readyz}"
+            echo "- Resend API key configured: ${RESEND_PRESENT:-false}"
             echo "- Test email API result: ${EMAIL_TEST_OUTCOME:-not run}"
+            echo "- Email sending is unavailable until a valid Resend key and verified sender configuration are installed."
             echo "- Company-review invitations remain disabled by default."
             echo "- The initial Resend test recipient is a simulator, not a real inbox."
             echo "- Before outreach, verify a sender domain and rerun the provider test to a real inbox you control."
