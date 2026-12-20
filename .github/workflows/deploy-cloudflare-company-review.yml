@@ -181,7 +181,58 @@ jobs:
           origin = os.environ["API_ORIGIN"].rstrip("/")
           source = Path("/tmp/verqivia-config-before.js").read_text(encoding="utf-8")
           updated, count = re.subn(
-              r'^window\\.NOTHING_COMPANY_REVIEW_API_BASE = .*;$',
+              r'^window\.NOTHING_COMPANY_REVIEW_API_BASE = .*;,
+              f'window.NOTHING_COMPANY_REVIEW_API_BASE = "{origin}";',
+              source,
+              flags=re.MULTILINE,
+          )
+          if count != 1:
+              raise SystemExit("Expected exactly one company-review API config assignment.")
+          Path("/tmp/verqivia-config-after.js").write_text(updated, encoding="utf-8")
+          PY
+          grep -q "^window.NOTHING_COMPANY_REVIEW_API_BASE = \"$API_ORIGIN\";" /tmp/verqivia-config-after.js || {
+            echo "::error::The company-review API config line could not be updated safely."; exit 1;
+          }
+          if cmp -s /tmp/verqivia-config-before.js /tmp/verqivia-config-after.js; then
+            echo "Public site already points to this Worker."
+          else
+            NEW_CONTENT="$(base64 -w0 /tmp/verqivia-config-after.js)"
+            jq -n --arg message "Connect public VERQIVIA site to company-review API" \
+              --arg content "$NEW_CONTENT" --arg sha "$FILE_SHA" --arg branch "main" \
+              '{message:$message,content:$content,sha:$sha,branch:$branch}' > /tmp/verqivia-config-payload.json
+            curl --fail-with-body --silent --show-error -X PUT "$CONTENTS_API" \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "Content-Type: application/json" \
+              --data-binary @/tmp/verqivia-config-payload.json > /dev/null
+            echo "Public API origin was recorded in site/config.js."
+          fi
+          curl --fail-with-body --silent --show-error -X POST \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/workflows/deploy-pages.yml/dispatches" \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -H "Content-Type: application/json" --data '{"ref":"main"}'
+          echo "GitHub Pages deploy was dispatched."
+
+      - name: Publish deployment summary
+        if: always()
+        shell: bash
+        env:
+          API_ORIGIN: ${{ steps.worker_url.outputs.origin }}
+          EMAIL_TEST_OUTCOME: ${{ steps.email_test.outcome }}
+        run: |
+          {
+            echo "## VERQIVIA company-review API"
+            echo
+            echo "- Worker origin: ${API_ORIGIN:-not available}"
+            echo "- Readiness URL: ${API_ORIGIN:+$API_ORIGIN/readyz}"
+            echo "- Test email API result: ${EMAIL_TEST_OUTCOME:-not run}"
+            echo "- Company-review invitations remain disabled by default."
+            echo "- The initial Resend test recipient is a simulator, not a real inbox."
+            echo "- Before outreach, verify a sender domain and rerun the provider test to a real inbox you control."
+            echo "- Do not enable company outreach until a sender domain you control is verified and the test inbox receives the message."
+          } >> "$GITHUB_STEP_SUMMARY"
+,
               f'window.NOTHING_COMPANY_REVIEW_API_BASE = "{origin}";',
               source,
               flags=re.MULTILINE,
