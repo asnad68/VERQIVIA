@@ -138,7 +138,7 @@ jobs:
           jq -e '.status == "ready" and .database == true' /tmp/verqivia-ready.json > /dev/null
           echo "Worker and database readiness check passed."
 
-      - name: Send one provider test to the configured inbox
+      - name: Send provider smoke test (not proof of inbox delivery)
         id: email_test
         continue-on-error: true
         shell: bash
