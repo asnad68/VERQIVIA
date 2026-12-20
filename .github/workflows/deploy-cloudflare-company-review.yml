@@ -173,23 +173,8 @@ jobs:
           FILE_SHA="$(printf '%s' "$CURRENT" | jq -r '.sha // empty')"
           test -n "$FILE_SHA" || { echo "::error::Could not read the public site configuration."; exit 1; }
           printf '%s' "$CURRENT" | jq -r '.content' | base64 --decode > /tmp/verqivia-config-before.js
-          python - <<'PY'
-          import os
-          import re
-          from pathlib import Path
-
-          origin = os.environ["API_ORIGIN"].rstrip("/")
-          source = Path("/tmp/verqivia-config-before.js").read_text(encoding="utf-8")
-          updated, count = re.subn(
-              r'^window\.NOTHING_COMPANY_REVIEW_API_BASE = .*;,
-              f'window.NOTHING_COMPANY_REVIEW_API_BASE = "{origin}";',
-              source,
-              flags=re.MULTILINE,
-          )
-          if count != 1:
-              raise SystemExit("Expected exactly one company-review API config assignment.")
-          Path("/tmp/verqivia-config-after.js").write_text(updated, encoding="utf-8")
-          PY
+          sed -E "s#^window\.NOTHING_COMPANY_REVIEW_API_BASE = .*;#window.NOTHING_COMPANY_REVIEW_API_BASE = \"$API_ORIGIN\";#" \
+            /tmp/verqivia-config-before.js > /tmp/verqivia-config-after.js
           grep -q "^window.NOTHING_COMPANY_REVIEW_API_BASE = \"$API_ORIGIN\";" /tmp/verqivia-config-after.js || {
             echo "::error::The company-review API config line could not be updated safely."; exit 1;
           }
