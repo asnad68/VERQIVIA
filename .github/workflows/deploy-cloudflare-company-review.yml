@@ -213,6 +213,7 @@ jobs:
             echo "- Readiness URL: ${API_ORIGIN:+$API_ORIGIN/readyz}"
             echo "- Test email API result: ${EMAIL_TEST_OUTCOME:-not run}"
             echo "- Company-review invitations remain disabled by default."
-            echo "- A provider acceptance is not proof of inbox delivery; check the controlled mailbox."
+            echo "- The initial Resend test recipient is a simulator, not a real inbox."
+            echo "- Before outreach, verify a sender domain and rerun the provider test to a real inbox you control."
             echo "- Do not enable company outreach until a sender domain you control is verified and the test inbox receives the message."
           } >> "$GITHUB_STEP_SUMMARY"
