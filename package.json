@@ -1,7 +1,6 @@
 {
   "name": "verqivia-company-review-worker",
   "private": true,
-  "type": "module",
   "scripts": {
     "test:worker": "node --test workers/company-review/index.test.mjs"
   },
