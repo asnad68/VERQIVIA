@@ -9,14 +9,14 @@
 - **Automated validation:** the company-review backend has passed Python unit tests, PostgreSQL integration tests (including a mocked provider email through invite → mailbox code → response → operator approval → public claim status), and three production Docker image builds.
 - **Live backend:** **not yet deployed** on `main`. The public API base remains intentionally empty there, and scheduled backend-health runs are skipped because no API origin is configured.
 - **Render:** the free Blueprint plan returned `need_payment_info` in the checked workspace. No service or database was created; repeated retries will not resolve this account-level blocker.
-- **Alternate company-review deployment:** the Cloudflare Worker + D1 implementation and manual deployment workflow were merged to `main` in commit `3ff35778a4ef2573b63d37105bc7fee85eb331b2`, and the deployment workflow was subsequently hardened. No Cloudflare Worker or D1 database has been provisioned; this path is not yet live. It covers company-review/email only, not the broader enrollment or wallet APIs.
+- **Alternate company-review deployment:** the Cloudflare Worker + D1 implementation and manual deployment workflow were merged to `main` in commit `3ff35778a4ef2573b63d37105bc7fee85eb331b2`, and the deployment workflow was subsequently hardened to allow Worker/D1 provisioning before an email-provider key is available. No Cloudflare Worker or D1 database has been provisioned; this path is not yet live. It covers company-review endpoints only, not the broader enrollment or wallet APIs.
 - **Live email:** **not tested with an external provider**. No real Resend key or controlled test mailbox has been configured in the deployment.
 - **Organization outreach:** disabled by default; no SpaceX invitation has been sent.
 
 ## Release gates — keep these fail-closed
 
 1. **Choose the intended API:** use the Cloudflare Worker route for the company-review/email endpoints only; the original Render/Supabase guide remains a separate, not-yet-deployed path for the full PostgreSQL-backed enrollment API. Do not retry the configured Render blueprint until `need_payment_info` is resolved.
-2. **Secrets:** set deployment credentials only in GitHub Actions Secrets and Cloudflare Worker secrets. Never commit secrets, paste them into an issue, or send them in chat.
+2. **Secrets:** set deployment credentials only in GitHub Actions Secrets and Cloudflare Worker secrets. `RESEND_API_KEY` is optional for initial Worker/D1 deployment; without it, email remains unavailable and the provider smoke test is skipped. Never commit secrets, paste them into an issue, or send them in chat.
 3. **Deployment:** add the documented GitHub Actions secrets, then manually run `Deploy free Cloudflare company-review API`. Verify `/readyz` returns `status=ready` and `database=true`.
 4. **Email sender:** use the Resend `onboarding@resend.dev` sender only for isolated tests. For organization outreach, verify a sender domain that VERQIVIA controls, configure the exact SPF/DKIM records, and prove a test message reached the controlled inbox.
 5. **Public configuration:** the deployment workflow connects the public status page only after the Worker is deployed and ready. It must show explicit not-requested/unavailable states and never invent a live confirmation.
