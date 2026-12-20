@@ -1,0 +1,17 @@
+name = "verqivia-company-review"
+main = "workers/company-review/index.mjs"
+compatibility_date = "2026-12-19"
+workers_dev = true
+
+[vars]
+NOTHING_PUBLIC_SITE_ORIGIN = "https://asnad68.github.io/VERQIVIA"
+NOTHING_ALLOWED_ORIGIN = "https://asnad68.github.io"
+NOTHING_EMAIL_FROM = "VERQIVIA <onboarding@resend.dev>"
+NOTHING_COMPANY_REVIEW_SENDER_DOMAIN = ""
+NOTHING_COMPANY_REVIEW_ENABLED = "false"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "verqivia-company-review-db"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "workers/company-review/migrations"
