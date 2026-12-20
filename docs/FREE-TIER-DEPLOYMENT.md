@@ -2,6 +2,8 @@
 
 **Status:** deployment plan and automation; not yet deployed. The configuration is intentionally a pilot/demo setup, not production infrastructure.
 
+> **Current blocker:** the configured Render workspace returned `need_payment_info` before creating any service. Do not keep retrying this Blueprint or create a paid resource as a workaround. For the narrower company-review/email API, see [Cloudflare Free Company-Review API](CLOUDFLARE-FREE-COMPANY-REVIEW.md). That Worker does not replace this guide's broader PostgreSQL-backed enrollment API; this guide remains an un-deployed option for that separate backend.
+
 ## Architecture
 
 - **Public website:** GitHub Pages remains the static public frontend.
