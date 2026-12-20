@@ -40,7 +40,10 @@ test("constant-time comparison helper rejects mismatches", () => {
 test("live endpoints fail closed if database is not configured", async () => {
   const response = await handleRequest(new Request("https://worker.example/v1/company-review/status?record_id=NTH-1"), {});
   assert.equal(response.status, 503);
-  assert.equal((await response.json()).code, "DATABASE_NOT_CONFIGURED");
+  const body = await response.json();
+  assert.equal(body.code, "DATABASE_NOT_CONFIGURED");
+  assert.equal(body.error.code, "DATABASE_NOT_CONFIGURED");
+  assert.match(body.error.detail, /database is not configured/i);
 });
 
 test("allows only the configured browser origin", async () => {
