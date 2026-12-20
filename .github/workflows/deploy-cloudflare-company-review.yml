@@ -71,7 +71,7 @@ jobs:
             CREATED="$(curl --fail-with-body --silent --show-error -X POST "$API" \
               -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
               -H "Content-Type: application/json" \
-              --data '{"name":"verqivia-company-review-db","primary_location":"WEUR"}')"
+              --data '{"name":"verqivia-company-review-db","primary_location_hint":"weur"}')"
             DB_ID="$(printf '%s' "$CREATED" | jq -r 'if .success and .result then (.result.uuid // .result.database_id // empty) else empty end')"
           fi
           test -n "$DB_ID" || { echo "::error::Cloudflare did not return the D1 database ID."; exit 1; }
