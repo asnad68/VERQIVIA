@@ -149,6 +149,27 @@ jobs:
           jq -e '.status == "ready" and .database == true' /tmp/verqivia-ready.json > /dev/null
           echo "Worker and database readiness check passed."
 
+      - name: Verify authenticated admin access without exposing credentials
+        shell: bash
+        env:
+          ADMIN_TOKEN: ${{ secrets.NOTHING_COMPANY_REVIEW_ADMIN_TOKEN }}
+          API_ORIGIN: ${{ steps.worker_url.outputs.origin }}
+        run: |
+          set -euo pipefail
+          HTTP_CODE="$(curl --silent --show-error --output /tmp/verqivia-admin-status.json --write-out '%{http_code}' \
+            -H "Authorization: Bearer $ADMIN_TOKEN" \
+            "$API_ORIGIN/v1/admin/company-review/email-status")"
+          test "$HTTP_CODE" = "200" || {
+            echo "::error::Authenticated admin API check failed (HTTP $HTTP_CODE). Check the stored GitHub and Cloudflare admin secrets."
+            exit 1
+          }
+          jq -e '.data.company_review_enabled == false and .data.test_recipient_configured == true' \
+            /tmp/verqivia-admin-status.json > /dev/null || {
+              echo "::error::Admin API responded, but the expected safe configuration state was not returned."
+              exit 1
+            }
+          echo "Admin authentication passed. Company-review invitations remain disabled."
+
       - name: Send provider smoke test (not proof of inbox delivery)
         if: ${{ steps.credentials.outputs.resend_present == 'true' }}
         id: email_test
