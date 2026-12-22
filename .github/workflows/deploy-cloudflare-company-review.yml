@@ -161,16 +161,19 @@ jobs:
           API_ORIGIN: ${{ steps.worker_url.outputs.origin }}
         run: |
           set -euo pipefail
-          PREFLIGHT_CODE="$(curl --silent --show-error --output /dev/null --dump-header /tmp/verqivia-cors-preflight.headers --write-out '%{http_code}' \
+          PREFLIGHT_CODE="$(curl --silent --show-error --output /tmp/verqivia-cors-preflight.json --dump-header /tmp/verqivia-cors-preflight.headers --write-out '%{http_code}' \
             -X OPTIONS \
             -H "Origin: https://verqivia.ir" \
             -H "Access-Control-Request-Method: POST" \
             -H "Access-Control-Request-Headers: Content-Type" \
             "$API_ORIGIN/v1/company-review/details")"
-          test "$PREFLIGHT_CODE" = "204" || {
-            echo "::error::Canonical-domain browser preflight failed (HTTP $PREFLIGHT_CODE)."
+          if [ "$PREFLIGHT_CODE" != "204" ]; then
+            echo "::error::Canonical-domain browser preflight failed (HTTP $PREFLIGHT_CODE). Safe response follows:"
+            cat /tmp/verqivia-cors-preflight.json
+            echo
+            sed -n '1,20p' /tmp/verqivia-cors-preflight.headers
             exit 1
-          }
+          fi
           grep -iq '^access-control-allow-origin: https://verqivia.ir' /tmp/verqivia-cors-preflight.headers || {
             echo "::error::The API did not allow the canonical VERQIVIA website origin."
             exit 1

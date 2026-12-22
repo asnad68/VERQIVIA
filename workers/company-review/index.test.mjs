@@ -46,7 +46,7 @@ test("live endpoints fail closed if database is not configured", async () => {
   assert.match(body.error.detail, /database is not configured/i);
 });
 
-test("allows the canonical domain, www alias, and legacy GitHub Pages origin", async () => {
+test("keeps canonical website origins allowed even when an older single-origin variable exists", async () => {
   for (const origin of [
     "https://verqivia.ir",
     "https://www.verqivia.ir",
@@ -54,9 +54,9 @@ test("allows the canonical domain, www alias, and legacy GitHub Pages origin", a
   ]) {
     const accepted = await handleRequest(new Request("https://worker.example/v1/company-review/status?record_id=NTH-1", {
       headers: { Origin: origin },
-    }), {});
+    }), { NOTHING_ALLOWED_ORIGIN: "https://asnad68.github.io" });
     // The test environment has no D1 binding, so 503 proves CORS passed and the
-    // request reached the route's database check.
+    // request reached the route's database check rather than being rejected by CORS.
     assert.equal(accepted.status, 503);
     assert.equal(accepted.headers.get("access-control-allow-origin"), origin);
   }

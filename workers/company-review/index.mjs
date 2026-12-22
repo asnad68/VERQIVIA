@@ -102,13 +102,18 @@ function randomOtp() {
 }
 function corsFor(request, env) {
   const origin = request.headers.get("Origin");
-  const configuredOrigins = String(
-    env.NOTHING_ALLOWED_ORIGIN ||
-    "https://verqivia.ir,https://www.verqivia.ir,https://asnad68.github.io"
-  );
-  const allowedOrigins = new Set(
-    configuredOrigins.split(",").map((value) => value.trim().replace(/\/+$/, "")).filter(Boolean)
-  );
+  // Keep the canonical VERQIVIA origins allow-listed even if an older
+  // account-level variable is still present on the deployed Worker.
+  const allowedOrigins = new Set([
+    "https://verqivia.ir",
+    "https://www.verqivia.ir",
+    "https://asnad68.github.io",
+  ]);
+  const configuredOrigins = String(env.NOTHING_ALLOWED_ORIGIN || "");
+  for (const value of configuredOrigins.split(",")) {
+    const normalized = value.trim().replace(/\/+$/, "");
+    if (normalized) allowedOrigins.add(normalized);
+  }
   if (origin && !allowedOrigins.has(origin)) {
     throw new ApiError(403, "ORIGIN_NOT_ALLOWED", "This origin is not allowed to call the VERQIVIA company-review API.");
   }
