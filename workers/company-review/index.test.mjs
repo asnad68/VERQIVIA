@@ -46,14 +46,40 @@ test("live endpoints fail closed if database is not configured", async () => {
   assert.match(body.error.detail, /database is not configured/i);
 });
 
-test("allows only the configured browser origin", async () => {
-  const accepted = await handleRequest(new Request("https://worker.example/v1/company-review/status?record_id=NTH-1", {
-    headers: { Origin: "https://asnad68.github.io" },
+test("allows the canonical domain, www alias, and legacy GitHub Pages origin", async () => {
+  for (const origin of [
+    "https://verqivia.ir",
+    "https://www.verqivia.ir",
+    "https://asnad68.github.io",
+  ]) {
+    const accepted = await handleRequest(new Request("https://worker.example/v1/company-review/status?record_id=NTH-1", {
+      headers: { Origin: origin },
+    }), {});
+    // The test environment has no D1 binding, so 503 proves CORS passed and the
+    // request reached the route's database check.
+    assert.equal(accepted.status, 503);
+    assert.equal(accepted.headers.get("access-control-allow-origin"), origin);
+  }
+});
+
+test("supports browser preflight requests from the canonical domain", async () => {
+  const response = await handleRequest(new Request("https://worker.example/v1/company-review/details", {
+    method: "OPTIONS",
+    headers: {
+      Origin: "https://verqivia.ir",
+      "Access-Control-Request-Method": "POST",
+      "Access-Control-Request-Headers": "Content-Type",
+    },
   }), {});
-  assert.equal(accepted.status, 503);
-  assert.equal(accepted.headers.get("access-control-allow-origin"), "https://asnad68.github.io");
-  const rejected = await handleRequest(new Request("https://worker.example/v1/company-review/status?record_id=NTH-1", {
+  assert.equal(response.status, 204);
+  assert.equal(response.headers.get("access-control-allow-origin"), "https://verqivia.ir");
+  assert.match(response.headers.get("access-control-allow-headers") || "", /Content-Type/i);
+});
+
+test("rejects browser origins outside the configured allow-list", async () => {
+  const response = await handleRequest(new Request("https://worker.example/v1/company-review/status?record_id=NTH-1", {
     headers: { Origin: "https://evil.example" },
   }), {});
-  assert.equal(rejected.status, 403);
+  assert.equal(response.status, 403);
+  assert.equal(response.headers.get("access-control-allow-origin"), null);
 });

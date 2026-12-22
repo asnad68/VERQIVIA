@@ -29,7 +29,7 @@ These account steps require the project owner's Cloudflare and Resend logins; cr
    `RESEND_API_KEY` is optional for the initial Cloudflare deployment. Without it, the Worker and D1 database can be deployed and checked, but email sending and the provider smoke test remain unavailable. Add this secret later when a valid Resend key is ready; never use a placeholder or fake key.
    
    Use a password manager to generate the two random secrets. Never paste them into an issue, pull request, source file, or this chat.
-4. After the Cloudflare code is merged into `main`, open **Actions → Deploy free Cloudflare company-review API → Run workflow**. The workflow validates the required deployment secrets before it creates anything; finds or creates one D1 database; applies the schema; deploys the Worker; stores configured secrets; checks live readiness; runs the Resend provider smoke test only when `RESEND_API_KEY` is present; connects the public site to the deployed HTTPS API; and dispatches the GitHub Pages deployment.
+4. After the Cloudflare code is merged into `main`, relevant changes to the Worker, `wrangler.toml`, or this deployment workflow automatically redeploy the existing Worker. You can also run **Actions → Deploy free Cloudflare company-review API → Run workflow** manually. The workflow reuses the existing D1 database and Worker, applies pending migrations, stores configured secrets, checks live readiness, verifies browser CORS and public status access from `https://verqivia.ir`, runs the Resend provider smoke test only when `RESEND_API_KEY` is present, connects the public site to the HTTPS API, and dispatches the GitHub Pages deployment.
 5. The workflow summary prints the Worker origin. A successful readiness response means the Worker can reach D1; it does not prove email delivery or company-confirmation validity.
 
 The workflow creates only one D1 database and one Worker. It does not create Render, Supabase, PostgreSQL, wallet, billing, or identity-enrollment resources. It does not turn on company-review outreach.
@@ -42,15 +42,15 @@ Resend's test sender is only for isolated tests and must not be used for company
 
 Before real company outreach:
 
-1. Verify a sender domain that VERQIVIA controls in Resend, including the exact DNS records supplied by Resend.
-2. Update `NOTHING_EMAIL_FROM` and `NOTHING_COMPANY_REVIEW_SENDER_DOMAIN` in `wrangler.toml` to that verified domain/address.
+1. Add a dedicated sending subdomain such as `mail.verqivia.ir` in Resend and verify it using the exact DNS records Resend displays. Resend recommends a subdomain to keep sending reputation separate. In Cloudflare, add those records as **DNS only**; do not enable Resend inbound/receiving unless you deliberately want to route mail there.
+2. After Resend marks the sender domain verified, update `NOTHING_EMAIL_FROM` and `NOTHING_COMPANY_REVIEW_SENDER_DOMAIN` in `wrangler.toml` to an address/domain on that verified subdomain (for example, `VERQIVIA <notifications@mail.verqivia.ir>` and `mail.verqivia.ir`).
 3. Change the `NOTHING_EMAIL_TEST_RECIPIENT` secret to an inbox you control, rerun the workflow, and verify actual receipt. Only after that, change `NOTHING_COMPANY_REVIEW_ENABLED` from `"false"` to `"true"`, then merge the change and rerun the deployment workflow.
 4. Independently validate the official recipient and evidence for each requested claim. Do not send an invitation to SpaceX or another organization before these checks.
 
 ## Safety properties
 
 - Missing or unavailable D1 returns an API error. The Worker never falls back to a fake “confirmed” status.
-- Browser API calls are restricted to `https://asnad68.github.io`; administrator endpoints require the private bearer-token secret.
+- Browser API calls allow the canonical website `https://verqivia.ir`, its `www` alias, and the legacy GitHub Pages origin; administrator endpoints require the private bearer-token secret.
 - Invitation tokens and one-time codes are never stored in plaintext.
 - Codes expire after 10 minutes, can be sent no more than three times per invitation (with a 60-second cooldown), and have no more than five verification attempts.
 - Mailbox-code possession proves access to that mailbox only. It does not prove legal identity or authority to act for the organization.

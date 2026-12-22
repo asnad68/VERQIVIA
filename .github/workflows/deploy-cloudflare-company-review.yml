@@ -2,6 +2,12 @@ name: Deploy free Cloudflare company-review API
 
 on:
   workflow_dispatch:
+  push:
+    branches: ["main"]
+    paths:
+      - "workers/company-review/**"
+      - "wrangler.toml"
+      - ".github/workflows/deploy-cloudflare-company-review.yml"
 
 permissions:
   contents: write
@@ -148,6 +154,41 @@ jobs:
           curl --retry 5 --retry-delay 2 --retry-all-errors --fail-with-body --silent --show-error "$URL/readyz" > /tmp/verqivia-ready.json
           jq -e '.status == "ready" and .database == true' /tmp/verqivia-ready.json > /dev/null
           echo "Worker and database readiness check passed."
+
+      - name: Verify public API access from the canonical VERQIVIA domain
+        shell: bash
+        env:
+          API_ORIGIN: ${{ steps.worker_url.outputs.origin }}
+        run: |
+          set -euo pipefail
+          PREFLIGHT_CODE="$(curl --silent --show-error --output /dev/null --dump-header /tmp/verqivia-cors-preflight.headers --write-out '%{http_code}' \
+            -X OPTIONS \
+            -H "Origin: https://verqivia.ir" \
+            -H "Access-Control-Request-Method: POST" \
+            -H "Access-Control-Request-Headers: Content-Type" \
+            "$API_ORIGIN/v1/company-review/details")"
+          test "$PREFLIGHT_CODE" = "204" || {
+            echo "::error::Canonical-domain browser preflight failed (HTTP $PREFLIGHT_CODE)."
+            exit 1
+          }
+          grep -iq '^access-control-allow-origin: https://verqivia.ir' /tmp/verqivia-cors-preflight.headers || {
+            echo "::error::The API did not allow the canonical VERQIVIA website origin."
+            exit 1
+          }
+          STATUS_CODE="$(curl --silent --show-error --output /tmp/verqivia-public-status.json --dump-header /tmp/verqivia-public-status.headers --write-out '%{http_code}' \
+            -H "Origin: https://verqivia.ir" \
+            "$API_ORIGIN/v1/company-review/status?record_id=VERQIVIA-CORS-SMOKE-2026-12-22")"
+          test "$STATUS_CODE" = "200" || {
+            echo "::error::Canonical-domain public status check failed (HTTP $STATUS_CODE)."
+            exit 1
+          }
+          grep -iq '^access-control-allow-origin: https://verqivia.ir' /tmp/verqivia-public-status.headers || {
+            echo "::error::The public status response did not include the canonical website CORS header."
+            exit 1
+          }
+          jq -e '.data.record_id == "VERQIVIA-CORS-SMOKE-2026-12-22" and (.data.status | type == "string")' \
+            /tmp/verqivia-public-status.json > /dev/null
+          echo "Canonical website CORS preflight and public company-review status checks passed."
 
       - name: Verify authenticated admin access without exposing credentials
         shell: bash

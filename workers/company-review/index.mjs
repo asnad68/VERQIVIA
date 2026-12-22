@@ -102,11 +102,19 @@ function randomOtp() {
 }
 function corsFor(request, env) {
   const origin = request.headers.get("Origin");
-  const allowed = String(env.NOTHING_ALLOWED_ORIGIN || "https://asnad68.github.io").replace(/\/+$/, "");
-  if (origin && origin !== allowed) throw new ApiError(403, "ORIGIN_NOT_ALLOWED", "This origin is not allowed to call the VERQIVIA company-review API.");
+  const configuredOrigins = String(
+    env.NOTHING_ALLOWED_ORIGIN ||
+    "https://verqivia.ir,https://www.verqivia.ir,https://asnad68.github.io"
+  );
+  const allowedOrigins = new Set(
+    configuredOrigins.split(",").map((value) => value.trim().replace(/\/+$/, "")).filter(Boolean)
+  );
+  if (origin && !allowedOrigins.has(origin)) {
+    throw new ApiError(403, "ORIGIN_NOT_ALLOWED", "This origin is not allowed to call the VERQIVIA company-review API.");
+  }
   const headers = { vary: "Origin" };
   if (origin) Object.assign(headers, {
-    "access-control-allow-origin": allowed,
+    "access-control-allow-origin": origin,
     "access-control-allow-methods": "GET, POST, OPTIONS",
     "access-control-allow-headers": "Authorization, Content-Type",
     "access-control-max-age": "600",
