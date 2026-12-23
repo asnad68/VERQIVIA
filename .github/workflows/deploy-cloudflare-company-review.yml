@@ -2,6 +2,12 @@ name: Deploy free Cloudflare company-review API
 
 on:
   workflow_dispatch:
+    inputs:
+      run_email_test:
+        description: "Send one test email to the configured recipient"
+        required: false
+        type: boolean
+        default: false
   push:
     branches: ["main"]
     paths:
@@ -50,6 +56,11 @@ jobs:
           test "${#REVIEW_SECRET}" -ge 32 || { echo "::error::The review secret must be at least 32 characters."; exit 1; }
           test "$ADMIN_TOKEN" != "$REVIEW_SECRET" || { echo "::error::Use different admin and OTP secrets."; exit 1; }
           test -n "$TEST_RECIPIENT" || { echo "::error::Add the NOTHING_EMAIL_TEST_RECIPIENT repository secret first."; exit 1; }
+          if [ "${TEST_RECIPIENT,,}" = "delivered@resend.dev" ]; then
+            echo "test_recipient_kind=resend_simulator" >> "$GITHUB_OUTPUT"
+          else
+            echo "test_recipient_kind=configured_mailbox" >> "$GITHUB_OUTPUT"
+          fi
           if [ -n "$RESEND_KEY" ]; then
             echo "resend_present=true" >> "$GITHUB_OUTPUT"
             echo "Resend API key is configured."
@@ -215,7 +226,7 @@ jobs:
           echo "Admin authentication passed. Company-review invitations remain disabled."
 
       - name: Send provider smoke test (not proof of inbox delivery)
-        if: ${{ steps.credentials.outputs.resend_present == 'true' }}
+        if: ${{ steps.credentials.outputs.resend_present == 'true' && github.event_name == 'workflow_dispatch' && inputs.run_email_test == true }}
         id: email_test
         continue-on-error: true
         shell: bash
@@ -283,6 +294,7 @@ jobs:
           API_ORIGIN: ${{ steps.worker_url.outputs.origin }}
           EMAIL_TEST_OUTCOME: ${{ steps.email_test.outcome }}
           RESEND_PRESENT: ${{ steps.credentials.outputs.resend_present }}
+          TEST_RECIPIENT_KIND: ${{ steps.credentials.outputs.test_recipient_kind }}
         run: |
           {
             echo "## VERQIVIA company-review API"
@@ -290,10 +302,33 @@ jobs:
             echo "- Worker origin: ${API_ORIGIN:-not available}"
             echo "- Readiness URL: ${API_ORIGIN:+$API_ORIGIN/readyz}"
             echo "- Resend API key configured: ${RESEND_PRESENT:-false}"
-            echo "- Test email API result: ${EMAIL_TEST_OUTCOME:-not run}"
-            echo "- Email sending is unavailable until a valid Resend key and verified sender configuration are installed."
-            echo "- Company-review invitations remain disabled by default."
-            echo "- The initial Resend test recipient is a simulator, not a real inbox."
-            echo "- Before outreach, verify a sender domain and rerun the provider test to a real inbox you control."
-            echo "- Do not enable company outreach until a sender domain you control is verified and the test inbox receives the message."
+            case "${EMAIL_TEST_OUTCOME:-not run}" in
+              success)
+                echo "- Provider test: success — Resend accepted the test message. This alone does not prove inbox delivery."
+                ;;
+              failure)
+                echo "- Provider test: failed — do not use company-review email until the cause is resolved."
+                ;;
+              skipped)
+                echo "- Provider test: not run in this deployment. To send a test, manually run this workflow with 'run_email_test' enabled."
+                ;;
+              *)
+                echo "- Provider test: not run."
+                ;;
+            esac
+            case "${TEST_RECIPIENT_KIND:-unknown}" in
+              resend_simulator)
+                echo "- Test recipient: Resend's delivered@resend.dev simulator; this is not a real inbox."
+                ;;
+              configured_mailbox)
+                echo "- Test recipient: configured mailbox (not Resend's standard delivered@resend.dev simulator); the mailbox owner must confirm receipt."
+                ;;
+              *)
+                echo "- Test recipient type: unknown; check the recipient configuration securely."
+                ;;
+            esac
+            echo "- Sender domain configured: mail.verqivia.ir (verified in Resend)."
+            echo "- Manual delivery check: the project operator confirmed receiving the 2026-12-23 test message in a real inbox. Confirm receipt separately for every future test."
+            echo "- Company-review invitations remain disabled."
+            echo "- Do not use this workflow for unsolicited cold B2B email; only send messages the recipient has requested or consented to receive."
           } >> "$GITHUB_STEP_SUMMARY"
