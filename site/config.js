@@ -2,8 +2,9 @@
 window.NOTHING_API_BASE = "";
 // Set this to the public HTTPS API origin when live enrollment/domain-control access is deployed.
 window.NOTHING_ENROLLMENT_API_BASE = "";
-// Optional independent API origin for company review/email. Leave blank until a real backend is deployed.
-// This keeps the company-review portal fail-closed and allows the review service to be hosted separately.
+// Live Cloudflare Worker origin for company-review status and the controlled review page.
+// Public organization invitations remain disabled by the server-side feature flag; synthetic QA is separate.
+// Keep the general identity/enrollment API origin below blank until that API is actually deployed.
 window.NOTHING_COMPANY_REVIEW_API_BASE = "https://verqivia-company-review.asnad-jajarm.workers.dev";
 // Wallet access is fail-closed by default. Enable only after deployment security review
 // and after the public domain has been manually reviewed for MetaMask/Blockaid safety.
