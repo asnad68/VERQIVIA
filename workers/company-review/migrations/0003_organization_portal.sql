@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS verqivia_org_auth_challenges (
   expires_at TEXT NOT NULL,
   attempts INTEGER NOT NULL DEFAULT 0,
   used_at TEXT,
+  redeemed_by_session_hash TEXT,
   created_at TEXT NOT NULL,
   FOREIGN KEY (organization_id) REFERENCES verqivia_organizations(organization_id),
   FOREIGN KEY (user_id) REFERENCES verqivia_org_users(user_id)
