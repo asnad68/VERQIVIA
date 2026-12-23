@@ -309,6 +309,12 @@ async function sendCode(env, payload) {
   const row = await getRequest(db, payload.request_id, payload.token);
   if (row.status !== "SENT") throw new ApiError(409, "REVIEW_REQUEST_UNAVAILABLE", "A response has already been submitted for this invitation.");
   const recipient = normalizeEmail(payload.reviewer_email, row.organization_domain);
+  if (row.record_id.startsWith("VERQIVIA-OTP-QA-")) {
+    const configuredRecipient = normalizeEmail(env.NOTHING_EMAIL_TEST_RECIPIENT || "");
+    if (recipient !== configuredRecipient) {
+      throw new ApiError(403, "OTP_QA_RECIPIENT_RESTRICTED", "The synthetic OTP test can send only to its configured test mailbox.");
+    }
+  }
   if (Number(row.otp_send_count || 0) >= 3) throw new ApiError(429, "CODE_SEND_LIMIT", "This invitation reached the maximum number of verification-code emails.");
   const now = nowIso();
   if (row.otp_sent_at && Date.parse(row.otp_sent_at) > Date.now() - 60000) throw new ApiError(429, "CODE_SEND_COOLDOWN", "Wait at least 60 seconds before requesting another code.");
@@ -389,6 +395,82 @@ async function emailStatus(request, env) {
     company_review_enabled: ["1","true","yes"].includes(String(env.NOTHING_COMPANY_REVIEW_ENABLED || "false").toLowerCase()),
     sender_domain_configured: Boolean(String(env.NOTHING_COMPANY_REVIEW_SENDER_DOMAIN || "").trim()),
     note: "Configuration status only; a successful test email is required to verify delivery." };
+}
+async function createOtpTestInvitation(request, env) {
+  adminToken(request, env);
+  emailConfig(env, false);
+
+  const db = database(env);
+  const recipient = normalizeEmail(env.NOTHING_EMAIL_TEST_RECIPIENT || "");
+  const domain = recipient.split("@")[1];
+  let siteOrigin;
+  try { siteOrigin = new URL(String(env.NOTHING_PUBLIC_SITE_ORIGIN || "").trim()); }
+  catch { throw new ApiError(503, "PUBLIC_SITE_NOT_CONFIGURED", "The public HTTPS site origin is not configured."); }
+  if (siteOrigin.protocol !== "https:" || !siteOrigin.hostname) {
+    throw new ApiError(503, "PUBLIC_SITE_NOT_CONFIGURED", "The public HTTPS site origin is not configured.");
+  }
+
+  const created = nowIso();
+  const active = await db.prepare(
+    "SELECT request_id FROM company_confirmation_requests WHERE recipient_email=? AND record_id LIKE 'VERQIVIA-OTP-QA-%' AND status IN ('SENT','RESPONSE_RECEIVED_UNVERIFIED') AND expires_at>? LIMIT 1"
+  ).bind(recipient, created).first();
+  if (active) {
+    throw new ApiError(409, "OTP_QA_ALREADY_ACTIVE", "A synthetic OTP test is already active for the configured mailbox. Complete it or let it expire before starting another.");
+  }
+
+  const requestId = crypto.randomUUID();
+  const token = base64Url(randomBytes(32));
+  const tokenHash = await hashHex(token);
+  const recordId = "VERQIVIA-OTP-QA-" + crypto.randomUUID();
+  const expires = plusSeconds(created, 1800);
+  const claims = validateClaims([{
+    claim_id: "CLM-OTP-QA-1",
+    statement: "Synthetic QA claim: this record exists only to test VERQIVIA email-code delivery and validation. It is not a statement about a real organization.",
+    source_urls: [],
+  }]);
+  const claimsJson = canonicalJson(claims);
+  const claimsHash = await hashHex(claimsJson);
+  const recordUrl = new URL("/verify.html", siteOrigin.origin).toString();
+  const reviewUrl = siteOrigin.origin + "/company-review.html#request_id=" + requestId + "&token=" + token;
+
+  await db.prepare(
+    "INSERT INTO company_confirmation_requests (request_id,organization_name,organization_domain,recipient_email,record_id,record_url,claims_json,claims_sha256,token_sha256,status,created_at,sent_at,expires_at,otp_send_count,otp_attempts,updated_at) VALUES (?,?,?,?,?,?,?,?,?,'SENT',?,?,?,0,0,?)"
+  ).bind(
+    requestId, "VERQIVIA Synthetic QA (not a real company)", domain, recipient, recordId,
+    recordUrl, claimsJson, claimsHash, tokenHash, created, created, expires, created
+  ).run();
+
+  await event(db, requestId, "SYNTHETIC_OTP_TEST_CREATED", {
+    record_id: recordId,
+    recipient_domain: domain,
+    invitation_expires_at: expires,
+  }, created);
+
+  try {
+    await sendEmail(env, recipient, "VERQIVIA private OTP test link",
+      "This is a private VERQIVIA QA test, not a company invitation.\n\nOpen the synthetic review page: " + reviewUrl +
+      "\n\nAfter opening it, enter the configured test mailbox address and request an eight-digit code. The code will be sent separately.\n" +
+      "This test does not contact any company and cannot create a company-confirmed status. The link expires in 30 minutes.",
+      "<p>This is a private VERQIVIA QA test, not a company invitation.</p><p><a href=\"" + htmlEscape(reviewUrl) +
+      "\">Open the synthetic review page</a></p><p>After opening it, enter the configured test mailbox address and request an eight-digit code. The code will be sent separately.</p>" +
+      "<p>This test does not contact any company and cannot create a company-confirmed status. The link expires in 30 minutes.</p>");
+  } catch (error) {
+    const failedAt = nowIso();
+    await db.prepare("UPDATE company_confirmation_requests SET status='DELIVERY_FAILED',updated_at=? WHERE request_id=? AND status='SENT'")
+      .bind(failedAt, requestId).run();
+    await event(db, requestId, "SYNTHETIC_OTP_TEST_LINK_DELIVERY_FAILED", {
+      error_code: error.code || "EMAIL_PROVIDER_UNAVAILABLE",
+    }, failedAt);
+    throw error;
+  }
+
+  return {
+    status: "test_invitation_sent",
+    request_id: requestId,
+    expires_at: expires,
+    recipient_hint: recipient.replace(/^(.).+(@.+)$/, "$1***$2"),
+    note: "A private synthetic QA link was sent. The one-time code is sent only after the mailbox owner requests it from the review page. Public company invitations remain disabled.",
+  };
 }
 async function testEmail(request, env) {
   adminToken(request, env);
@@ -552,11 +634,12 @@ export async function handleRequest(request, env) {
     if (request.method === "GET" && path === "/v1/admin/company-review/requests") return jsonResponse({ data: await listRequests(request, env, url) }, 200, corsHeaders);
     if (request.method === "GET" && path === "/v1/admin/company-review/request") return jsonResponse({ data: await adminRequest(request, env, url) }, 200, corsHeaders);
     if (request.method === "GET" && path === "/v1/admin/company-review/email-status") return jsonResponse({ data: await emailStatus(request, env) }, 200, corsHeaders);
-    const postRoutes = new Set(["/v1/admin/email/test","/v1/admin/company-review/request","/v1/admin/company-review/resolve","/v1/company-review/details","/v1/company-review/send-code","/v1/company-review/respond"]);
+    const postRoutes = new Set(["/v1/admin/email/test","/v1/admin/company-review/otp-test","/v1/admin/company-review/request","/v1/admin/company-review/resolve","/v1/company-review/details","/v1/company-review/send-code","/v1/company-review/respond"]);
     if (request.method === "POST" && postRoutes.has(path)) {
       const payload = await readJson(request);
       let result;
       if (path === "/v1/admin/email/test") result = await testEmail(request, env);
+      else if (path === "/v1/admin/company-review/otp-test") result = await createOtpTestInvitation(request, env);
       else if (path === "/v1/admin/company-review/request") result = await invitation(request, env, payload);
       else if (path === "/v1/admin/company-review/resolve") result = await resolveRequest(request, env, payload);
       else if (path === "/v1/company-review/details") result = await reviewDetails(env, payload);
