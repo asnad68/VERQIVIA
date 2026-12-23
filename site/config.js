@@ -1,6 +1,6 @@
 // Deployment configuration for the public VERQIVIA web application.
-window.NOTHING_API_BASE = "";
-// Set this to the public HTTPS API origin when live enrollment/domain-control access is deployed.
+window.NOTHING_API_BASE = "https://verqivia-company-review.asnad-jajarm.workers.dev";
+// The same Worker now serves persisted identity, evidence, verification-event, procedure and proof reads.\n// General organization enrollment still requires its separate authentication/write gate.
 window.NOTHING_ENROLLMENT_API_BASE = "";
 // Live Cloudflare Worker origin for company-review status and the controlled review page.
 // Public organization invitations remain disabled by the server-side feature flag; synthetic QA is separate.
