@@ -1151,7 +1151,7 @@ async function makeOrgCodeChallenge(request, env, details) {
   const db = database(env);
   const now = nowIso();
   const previous = await db.prepare(
-    "SELECT created_at FROM verqivia_org_auth_challenges WHERE email=? AND purpose=? ORDER BY created_at DESC LIMIT 1"
+    "SELECT challenge_id,created_at,expires_at FROM verqivia_org_auth_challenges WHERE email=? AND purpose=? ORDER BY created_at DESC LIMIT 1"
   ).bind(details.email, details.purpose).first();
   if (previous && Date.now() - Date.parse(previous.created_at) < 60_000) {
     throw new ApiError(429, "ORGANIZATION_CODE_COOLDOWN", "A code was requested recently. Wait at least 60 seconds before requesting another.");
@@ -1386,14 +1386,17 @@ async function organizationRegistrationVerifyDomain(request, env, payload) {
   if (!observedHash) throw new ApiError(409, "DNS_CHALLENGE_NOT_FOUND", "The exact VERQIVIA TXT challenge was not found or has expired. Check the record name/value, wait for DNS propagation, or request a fresh challenge.");
   const now = nowIso();
   if (organization.state === "PENDING_DNS") {
-    await db.prepare("UPDATE verqivia_organizations SET state='PENDING_OWNER',domain_verified_at=?,updated_at=? WHERE organization_id=? AND state='PENDING_DNS'")
-      .bind(now, now, organizationId).run();
+    await db.prepare("UPDATE verqivia_organizations SET state='PENDING_OWNER',domain_verified_at=?,domain_observation_hash=?,updated_at=? WHERE organization_id=? AND state='PENDING_DNS'")
+      .bind(now, observedHash, now, organizationId).run();
+  } else {
+    await db.prepare("UPDATE verqivia_organizations SET domain_observation_hash=?,updated_at=? WHERE organization_id=? AND state='PENDING_OWNER'")
+      .bind(observedHash, now, organizationId).run();
   }
   const latest = await db.prepare(
     "SELECT created_at FROM verqivia_org_auth_challenges WHERE organization_id=? AND purpose='OWNER_REGISTRATION' ORDER BY created_at DESC LIMIT 1"
   ).bind(organizationId).first();
   if (latest && Date.now() - Date.parse(latest.created_at) < 60_000) {
-    return { status: "domain_verified_code_recently_sent", organization_id: organizationId, email_hint: maskOrganizationEmail(organization.owner_email), message: "Domain control is verified. A code was recently sent; check the same-domain mailbox and spam folder." };
+    return { status: "domain_verified_code_recently_sent", organization_id: organizationId, challenge_id: latest.challenge_id, expires_at: latest.expires_at, email_hint: maskOrganizationEmail(organization.owner_email), message: "Domain control is verified. A code was recently sent; check the same-domain mailbox and spam folder." };
   }
   const codeChallenge = await makeOrgCodeChallenge(request, env, {
     organizationId, email: organization.owner_email, purpose: "OWNER_REGISTRATION"
@@ -1420,7 +1423,7 @@ async function organizationRegistrationVerifyCode(request, env, payload) {
   const generated = await createOrganizationIdentity(db, {
     organization_name: organization.organization_name,
     domain: organization.domain,
-    domain_observation_hash: String(organization.domain_challenge_hash)
+    domain_observation_hash: String(organization.domain_observation_hash || organization.domain_challenge_hash)
   }, displayName, now);
   const sessionToken = base64Url(randomBytes(32));
   const sessionHash = await hashHex(sessionToken);
@@ -1429,8 +1432,6 @@ async function organizationRegistrationVerifyCode(request, env, payload) {
   const statements = [
     db.prepare("UPDATE verqivia_org_auth_challenges SET used_at=? WHERE challenge_id=? AND used_at IS NULL AND attempts<5 AND expires_at>? AND otp_hash=?")
       .bind(now, challenge.challenge_id, now, otpHash),
-    db.prepare("UPDATE verqivia_organizations SET state='ACTIVE',nothing_id=?,updated_at=? WHERE organization_id=? AND state='PENDING_OWNER' AND EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=?)")
-      .bind(generated.ids.identityId, now, organizationId, challenge.challenge_id, now),
     db.prepare("INSERT INTO verqivia_identities(nothing_id,identity_json,record_metadata_json,profile_metadata_json,revision,created_at,updated_at) SELECT ?,?,?,?,1,?,? WHERE EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=?)")
       .bind(generated.ids.identityId, generated.identityJson, generated.metadataJson, generated.profileMetadataJson, now, now, challenge.challenge_id, now),
     db.prepare("INSERT INTO verqivia_evidence(evidence_id,record_json,created_at) SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=?)")
@@ -1439,6 +1440,8 @@ async function organizationRegistrationVerifyCode(request, env, payload) {
       .bind("NOTHING-DOMAIN-CONTROL-CHECK", "0.1", canonicalJson(domainProcedureRecord()), now, challenge.challenge_id, now),
     db.prepare("INSERT INTO verqivia_verification_events(event_id,nothing_id,record_json,occurred_at,created_at) SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=?)")
       .bind(generated.ids.eventId, generated.ids.identityId, canonicalJson(generated.eventRecord), now, now, challenge.challenge_id, now),
+    db.prepare("UPDATE verqivia_organizations SET state='ACTIVE',nothing_id=?,updated_at=? WHERE organization_id=? AND state='PENDING_OWNER' AND EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=?)")
+      .bind(generated.ids.identityId, now, organizationId, challenge.challenge_id, now),
     db.prepare("INSERT INTO verqivia_org_users(user_id,organization_id,email,display_name,role,status,created_at,updated_at) SELECT ?,?,?,?,'OWNER','ACTIVE',?,? WHERE EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=?)")
       .bind(userId, organizationId, organization.owner_email, displayName, now, now, challenge.challenge_id, now),
     db.prepare("INSERT INTO verqivia_identity_audit(nothing_id,revision,actor,action,identity_sha256,occurred_at) SELECT ?,1,?,'CREATED',?,? WHERE EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=?)")
@@ -1446,8 +1449,7 @@ async function organizationRegistrationVerifyCode(request, env, payload) {
     db.prepare("INSERT INTO verqivia_org_audit(organization_id,actor_user_id,action,target_id,details_json,occurred_at) SELECT ?,?,'ORGANIZATION_REGISTERED',?,?,? WHERE EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=?)")
       .bind(organizationId, userId, generated.ids.identityId, canonicalJson({ domain_control: "verified", owner_email: maskOrganizationEmail(organization.owner_email) }), now, challenge.challenge_id, now),
     db.prepare("INSERT INTO verqivia_org_sessions(session_hash,user_id,organization_id,expires_at,created_at,last_seen_at,revoked_at) SELECT ?,?,?,?,?,?,NULL WHERE EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=?)")
-      .bind(sessionHash, userId, organizationId, sessionExpires, now, now, challenge.challenge_id, now)
-  ];
+  
   const results = await db.batch(statements);
   if (Number(results?.[0]?.meta?.changes || 0) !== 1 || Number(results?.[1]?.meta?.changes || 0) !== 1) {
     throw new ApiError(409, "ORGANIZATION_REGISTRATION_ALREADY_COMPLETED", "This registration code has already been used or the organization is no longer awaiting its first owner.");
@@ -1558,7 +1560,9 @@ async function organizationProfileUpdate(request, env, payload) {
     const description = supplied.description === undefined ? (subject.description || "") : text(supplied.description, "organization description", 1600, 0);
     subject = { ...subject, name, website, description };
   }
-  const oldDomainClaim = identity.claims.find((claim) => claim.status === "SOURCE-VERIFIED" && claim.source?.type === "dns_txt_challenge");
+  const lockedClaims = identity.claims.filter((claim) => claim.status !== "SELF-CLAIMED");
+  const hasDomainClaim = lockedClaims.some((claim) => claim.source?.type === "dns_txt_challenge");
+  if (!hasDomainClaim) throw new ApiError(409, "IDENTITY_DOMAIN_CLAIM_MISSING", "The protected domain-control claim is missing. Contact VERQIVIA support.");
   const currentSelfClaims = identity.claims.filter((claim) => claim.status === "SELF-CLAIMED");
   const submittedClaims = payload.claims === undefined
     ? currentSelfClaims.map((claim) => ({ claim_id: claim.claim_id, statement: claim.statement }))
@@ -1587,7 +1591,7 @@ async function organizationProfileUpdate(request, env, payload) {
       source: { type: "organization_self_attestation", reference: "VERQIVIA organization workspace" }
     });
   }
-  const nextClaims = [...(oldDomainClaim ? [oldDomainClaim] : []), ...nextSelfClaims];
+  const nextClaims = [...lockedClaims, ...nextSelfClaims];
   if (!nextClaims.length) throw new ApiError(400, "IDENTITY_REQUIRES_DOMAIN_CLAIM", "The verified organization domain claim cannot be removed.");
   const nextIdentity = { ...identity, subject, claims: nextClaims };
   const nextRevision = revision + 1;
@@ -1790,6 +1794,7 @@ export async function handleRequest(request, env) {
         await database(env).prepare("SELECT 1 AS ok FROM verqivia_identities LIMIT 1").first();
         await database(env).prepare("SELECT 1 AS ok FROM company_confirmation_requests LIMIT 1").first();
         await database(env).prepare("SELECT 1 AS ok FROM verqivia_organizations LIMIT 1").first();
+        await database(env).prepare("SELECT 1 AS ok FROM verqivia_org_sessions LIMIT 1").first();
         return jsonResponse({ status: "ready", database: true, identity_api: true }, 200, corsHeaders);
       } catch {
         return jsonResponse(errorPayload(503, "DATABASE_NOT_READY", "The required VERQIVIA D1 schema is not ready."), 503, corsHeaders);
