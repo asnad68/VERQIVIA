@@ -41,6 +41,8 @@ jobs:
           node tests/test_company_confirmation_status.cjs
           node --check workers/company-review/index.mjs
           node --test workers/company-review/index.test.mjs
+          node --check scripts/seed-cloudflare-identity.mjs
+          node --test tests/identity-api.test.mjs
           node --test tests/company-review-otp.test.mjs
           node --test tests/company-review-otp-admin.test.mjs
           node --check site/assets/verification-state.js
