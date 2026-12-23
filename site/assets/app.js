@@ -729,11 +729,18 @@
   }
 
   async function load() {
-    const requested = new URLSearchParams(window.location.search).get("id") || "SpaceX";
+    const requested = new URLSearchParams(window.location.search).get("id") || "";
     const resolved = resolveRequestedRecord(requested);
     const nothingId = resolved.id;
 
     $("#search-id").value = resolved.input;
+
+    if (!requested.trim()) {
+      $("#select-record").hidden = false;
+      showState({ loading: false, result: false, notFound: false });
+      return;
+    }
+    $("#select-record").hidden = true;
 
     if (!nothingId) {
       $("#not-found-title").textContent = "Record name or ID not recognized.";
@@ -798,6 +805,12 @@
   });
 
   $("#retry")?.addEventListener("click", () => load());
+
+  $("#view-spacex-example")?.addEventListener("click", () => {
+    $("#search-id").value = "SpaceX";
+    window.history.replaceState({}, "", "?id=SpaceX");
+    load();
+  });
 
   $("#search-form")?.addEventListener("submit", (event) => {
     event.preventDefault();
