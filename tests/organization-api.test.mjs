@@ -81,7 +81,7 @@ test("organization registration rejects public mailbox provider domains", async 
     domain: "gmail.com",
     owner_name: "Example Owner",
     owner_email: "owner@gmail.com"
-  }), { DB: new OrgD1(), NOTHING_COMPANY_REVIEW_SECRET: "test-secret-with-more-than-thirty-two-characters" });
+  }), { DB: new OrgD1(), NOTHING_COMPANY_REVIEW_SECRET: "test-secret-with-more-than-thirty-two-characters", NOTHING_ORG_SELF_SERVICE_ENABLED: "true" });
   assert.equal(response.status, 400);
   assert.equal((await response.json()).code, "ORGANIZATION_DOMAIN_REQUIRED");
 });
@@ -92,7 +92,7 @@ test("organization registration requires the owner mailbox to match the exact do
     domain: "example.com",
     owner_name: "Example Owner",
     owner_email: "owner@gmail.com"
-  }), { DB: new OrgD1(), NOTHING_COMPANY_REVIEW_SECRET: "test-secret-with-more-than-thirty-two-characters" });
+  }), { DB: new OrgD1(), NOTHING_COMPANY_REVIEW_SECRET: "test-secret-with-more-than-thirty-two-characters", NOTHING_ORG_SELF_SERVICE_ENABLED: "true" });
   assert.equal(response.status, 400);
   assert.equal((await response.json()).code, "EMAIL_DOMAIN_MISMATCH");
 });
