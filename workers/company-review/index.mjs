@@ -898,7 +898,7 @@ async function getProof(env, id) {
   const verification = registry ? await verifyIdentityProof(envelope, identity, registry) : { valid: false, state: "UNAVAILABLE", reason: "No issuer registry is stored." };
   return { data: { envelope, verification }, meta: identityMeta(identityRow, identity) };
 }
-async function getIdentityProfile(env, id) {
+async function getIdentityProfile(request, env, id) {
   if (!/^NTH-\d{6}$/.test(id)) identityProblem(400, "INVALID_ID", "nothing_id must match NTH-XXXXXX.");
   const db = database(env);
   const row = await readIdentityRow(db, id);
@@ -921,7 +921,7 @@ async function getIdentityProfile(env, id) {
   const proofReferences = [];
   for (const proofRow of proofRows) {
     const envelope = parseStoredJson(proofRow.record_json, "proof envelope");
-    const link = "https://verqivia.ir/v1/proofs/" + envelope.envelope_id;
+    const link = new URL("/v1/proofs/" + envelope.envelope_id, request.url).toString();
     const registryRow = await db.prepare("SELECT record_json FROM verqivia_issuer_registry WHERE registry_id='NOTHING-ISSUER-REGISTRY'").first();
     const registry = registryRow ? parseStoredJson(registryRow.record_json, "issuer registry") : null;
     const verification = registry ? await verifyIdentityProof(envelope, identity, registry) : { valid: false, state: "UNAVAILABLE" };
@@ -1087,7 +1087,7 @@ export async function handleRequest(request, env) {
       return jsonResponse(await getIdentityEvents(env, parts[2]), 200, corsHeaders);
     }
     if (request.method === "GET" && parts.length === 4 && parts[0] === "v1" && parts[1] === "identity" && parts[3] === "profile") {
-      return jsonResponse(await getIdentityProfile(env, parts[2]), 200, corsHeaders);
+      return jsonResponse(await getIdentityProfile(request, env, parts[2]), 200, corsHeaders);
     }
     if (request.method === "GET" && parts.length === 3 && parts[0] === "v1" && parts[1] === "evidence") {
       return jsonResponse(await getEvidence(env, parts[2]), 200, corsHeaders);
