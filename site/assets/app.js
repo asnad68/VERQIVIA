@@ -528,9 +528,11 @@
       ? "PUBLIC-SOURCE RESEARCH"
       : record.liveError
         ? "DEMO FALLBACK"
-        : record.mode === "live"
-          ? "LIVE API"
-          : "SIGNED SYNTHETIC DEMO";
+        : recordMetadata.classification === "signed_synthetic_demo"
+          ? "LIVE API · SYNTHETIC FIXTURE"
+          : record.mode === "live"
+            ? "LIVE API"
+            : "SIGNED SYNTHETIC DEMO";
 
     const mismatches = record.mode === "demo"
       ? claims.filter((claim) => {
