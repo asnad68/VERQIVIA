@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://verqivia-company-review.asnad-jajarm.workers.dev; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'">
+  <meta name="description" content="Register and manage an organization-controlled VERQIVIA identity record.">
+  <title>Organization Workspace — VERQIVIA</title>
+  <link rel="stylesheet" href="./assets/styles.css">
+  <link rel="stylesheet" href="./organization.css">
+  <script src="./config.js" defer></script>
+  <script src="./organization.js" defer></script>
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="./">◇ VERQIVIA</a>
+  <nav aria-label="Primary">
+    <a href="./verify.html">Verify</a>
+    <a href="./register.html">Register</a>
+    <a class="active" href="./organization.html">Organization</a>
+    <a href="./portal.html">Portal</a>
+    <a href="./security.html">Security</a>
+    <a href="https://github.com/asnad68/VERQIVIA" rel="noreferrer">Repository</a>
+  </nav>
+</header>
+
+<main class="shell org-shell">
+  <section class="org-hero">
+    <div class="eyebrow">VERQIVIA ORGANIZATION CONTROL</div>
+    <h1>Your identity. Managed by your organization.</h1>
+    <p class="lead">Create a controlled organization workspace, manage a machine-readable identity profile and invite colleagues with limited roles.</p>
+    <div class="org-notice">
+      <strong>Important boundary</strong>
+      <p>DNS verification demonstrates control of a domain at the time checked. An email code demonstrates access to that mailbox. Neither proves legal ownership, company status or authority to represent the entity. Claims entered by your team remain <strong>SELF-CLAIMED</strong> until independently reviewed.</p>
+    </div>
+  </section>
+
+  <section id="org-access" class="org-access-grid">
+    <article class="panel org-panel">
+      <div class="eyebrow">1 · NEW ORGANIZATION</div>
+      <h2>Create a workspace</h2>
+      <p class="note">Use the organization's own domain and an email address on that exact domain. Public mailbox providers are not accepted as organization domains.</p>
+      <form id="org-registration-form">
+        <label for="org-name">Organization name</label>
+        <input id="org-name" maxlength="180" autocomplete="organization" required>
+        <label for="org-domain">Official domain</label>
+        <input id="org-domain" maxlength="253" placeholder="example.com" autocomplete="url" required>
+        <label for="org-owner-name">Your name</label>
+        <input id="org-owner-name" maxlength="120" autocomplete="name" required>
+        <label for="org-owner-email">Your organization email</label>
+        <input id="org-owner-email" type="email" maxlength="254" autocomplete="email" placeholder="you@example.com" required>
+        <button type="submit" id="org-start-button">Start domain verification</button>
+      </form>
+      <div id="org-registration-status" class="org-status" aria-live="polite">No registration started.</div>
+      <div id="org-dns-panel" class="org-subpanel" hidden>
+        <h3>Publish this DNS TXT record</h3>
+        <p class="note">Add exactly one TXT record at the name below. Do not add quotation marks around the value unless your DNS provider adds them automatically.</p>
+        <div class="dns-field"><span>Record type</span><code>TXT</code></div>
+        <div class="dns-field"><span>Host / name</span><code id="org-dns-name"></code></div>
+        <div class="dns-field"><span>Value</span><code id="org-dns-value"></code></div>
+        <button type="button" class="button secondary" id="org-copy-dns">Copy DNS value</button>
+        <button type="button" id="org-check-dns">Verify DNS and send email code</button>
+      </div>
+      <div id="org-owner-code-panel" class="org-subpanel" hidden>
+        <h3>Verify your organization mailbox</h3>
+        <p class="note">Enter the eight-digit code sent to the same-domain email address. The code expires after 10 minutes.</p>
+        <label for="org-owner-code">One-time email code</label>
+        <input id="org-owner-code" inputmode="numeric" autocomplete="one-time-code" maxlength="8">
+        <button type="button" id="org-complete-registration">Create organization workspace</button>
+      </div>
+    </article>
+
+    <article class="panel org-panel">
+      <div class="eyebrow">2 · EXISTING MEMBER</div>
+      <h2>Sign in</h2>
+      <p class="note">A password is not required. VERQIVIA sends a one-time code to the email address already registered in an active organization workspace.</p>
+      <form id="org-login-form">
+        <label for="org-login-email">Organization email</label>
+        <input id="org-login-email" type="email" maxlength="254" autocomplete="email" required>
+        <button type="submit" id="org-login-start">Send sign-in code</button>
+      </form>
+      <div id="org-login-code-panel" class="org-subpanel" hidden>
+        <label for="org-login-code">One-time sign-in code</label>
+        <input id="org-login-code" inputmode="numeric" autocomplete="one-time-code" maxlength="8">
+        <button type="button" id="org-login-verify">Sign in</button>
+      </div>
+      <div id="org-login-status" class="org-status" aria-live="polite">Not signed in.</div>
+      <div id="org-invite-panel" class="org-subpanel" hidden>
+        <h3>Accept an organization invitation</h3>
+        <p id="org-invite-description" class="note"></p>
+        <label for="org-invite-name">Your display name</label>
+        <input id="org-invite-name" maxlength="120" autocomplete="name">
+        <button type="button" id="org-invite-start">Send invitation verification code</button>
+        <div id="org-invite-code-panel" hidden>
+          <label for="org-invite-code">One-time code</label>
+          <input id="org-invite-code" inputmode="numeric" autocomplete="one-time-code" maxlength="8">
+          <button type="button" id="org-invite-accept">Accept invitation</button>
+        </div>
+        <div id="org-invite-status" class="org-status" aria-live="polite"></div>
+      </div>
+    </article>
+  </section>
+
+  <section id="org-workspace" hidden>
+    <div class="org-workspace-head panel">
+      <div>
+        <div class="eyebrow">AUTHENTICATED WORKSPACE</div>
+        <h2 id="org-workspace-name">Organization</h2>
+        <p id="org-workspace-meta" class="note"></p>
+        <p id="org-workspace-role" class="org-role"></p>
+      </div>
+      <div class="org-workspace-actions">
+        <a id="org-public-record-link" class="button secondary" href="./verify.html">View public identity</a>
+        <button type="button" class="button secondary" id="org-logout">Sign out</button>
+      </div>
+    </div>
+
+    <div class="org-management-grid">
+      <article class="panel org-panel">
+        <div class="eyebrow">3 · IDENTITY PROFILE</div>
+        <h2>Manage your organization record</h2>
+        <p class="note">Your team may edit the organization profile and submit self-claims. The DNS domain-control claim is locked. Only an independent review can change a self-claim to a verified status.</p>
+        <form id="org-profile-form">
+          <label for="org-profile-name">Organization name</label>
+          <input id="org-profile-name" maxlength="180">
+          <label for="org-profile-website">Official website</label>
+          <input id="org-profile-website" type="url" maxlength="500" placeholder="https://example.com">
+          <label for="org-profile-description">Public description</label>
+          <textarea id="org-profile-description" rows="4" maxlength="1600"></textarea>
+          <label for="org-profile-claims">Organization claims (one statement per line)</label>
+          <textarea id="org-profile-claims" rows="7" maxlength="12000" placeholder="We manufacture products under the Example brand.&#10;Our official support service is available at support.example.com."></textarea>
+          <p class="note">Each new statement is saved as SELF-CLAIMED. Do not enter passwords, private keys or confidential information.</p>
+          <button type="submit" id="org-save-profile">Save identity changes</button>
+        </form>
+        <div id="org-profile-status" class="org-status" aria-live="polite"></div>
+      </article>
+
+      <article class="panel org-panel">
+        <div class="eyebrow">4 · TEAM ACCESS</div>
+        <h2>Invite organization members</h2>
+        <p class="note">Invitations are restricted to addresses at your verified primary domain.</p>
+        <form id="org-invite-form">
+          <label for="org-member-email">Member email</label>
+          <input id="org-member-email" type="email" maxlength="254" required>
+          <label for="org-member-role">Role</label>
+          <select id="org-member-role">
+            <option value="EDITOR">Editor — edit self-claims</option>
+            <option value="REVIEWER">Reviewer — view records</option>
+            <option value="ADMIN">Administrator — manage profile and team</option>
+          </select>
+          <button type="submit" id="org-send-invitation">Send invitation</button>
+        </form>
+        <div id="org-invite-create-status" class="org-status" aria-live="polite"></div>
+        <div id="org-members-section" class="org-section-gap" hidden>
+          <h3>Current members</h3>
+          <div id="org-members-list" class="org-list"></div>
+        </div>
+      </article>
+    </div>
+
+    <article class="panel org-panel org-audit-panel" id="org-audit-section" hidden>
+      <div class="eyebrow">5 · ACCOUNTABILITY</div>
+      <h2>Organization activity history</h2>
+      <div id="org-audit-list" class="org-list"></div>
+    </article>
+  </section>
+  <div id="org-global-status" class="org-global-status" role="status" aria-live="polite"></div>
+  <p class="org-footnote">Organization sessions expire after four hours and are kept only in the active page's memory. Reloading this page requires a new email code. VERQIVIA does not ask for your email password.</p>
+</main>
+<footer class="site-footer shell">
+  <span>VERQIVIA · Organization-controlled identity</span>
+  <a href="./privacy.html">Privacy</a>
+  <a href="./security.html">Security</a>
+</footer>
+</body>
+</html>
