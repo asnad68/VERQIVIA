@@ -230,6 +230,13 @@ jobs:
             }
           echo "Admin authentication passed. Company-review invitations remain disabled."
 
+      - name: Seed persisted VERQIVIA identity records
+        shell: bash
+        env:
+          VERQIVIA_API_ORIGIN: ${{ steps.worker_url.outputs.origin }}
+          NOTHING_COMPANY_REVIEW_ADMIN_TOKEN: ${{ secrets.NOTHING_COMPANY_REVIEW_ADMIN_TOKEN }}
+        run: node scripts/seed-cloudflare-identity.mjs
+
       - name: Send provider smoke test (not proof of inbox delivery)
         if: ${{ steps.credentials.outputs.resend_present == 'true' && github.event_name == 'workflow_dispatch' && inputs.run_email_test == true }}
         id: email_test
