@@ -650,7 +650,7 @@ function parseStoredJson(value, field) {
 function validDateTime(value) {
   return typeof value === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value) && Number.isFinite(Date.parse(value));
 }
-function validateIdentityRecord(identity) {
+export function validateIdentityRecord(identity) {
   identityObject(identity, "identity");
   identityId(identity.nothing_id, /^NTH-\d{6}$/, "identity.nothing_id");
   text(identity.version, "identity.version", 40);
@@ -906,6 +906,7 @@ async function getIdentityProfile(env, id) {
   const profileMetadata = parseStoredJson(row.profile_metadata_json || "{}", "portable profile metadata");
   const events = await identityEvents(db, id);
   const proofRows = await identityProofRows(db, id);
+  const profileEvidenceIds = new Set(events.flatMap((event) => event.evidence || []));
   const claims = identity.claims.map((claim) => {
     const event = currentClaimEvent(events, claim.claim_id);
     return {
@@ -932,7 +933,7 @@ async function getIdentityProfile(env, id) {
     status: identity.revocation?.status === "REVOKED" ? "REVOKED" : "ACTIVE",
     identifiers: profileMetadata.identifiers || [], domains: profileMetadata.domains || [],
     claims, relationships: profileMetadata.relationships || [],
-    verification: { resolution_version: "cloudflare-d1/1", verification_event_count: events.length, evidence_count: Number((await db.prepare("SELECT COUNT(*) AS count FROM verqivia_evidence").first())?.count || 0) },
+    verification: { resolution_version: "cloudflare-d1/1", verification_event_count: events.length, evidence_count: profileEvidenceIds.size },
     links: { verify: "https://verqivia.ir/verify.html?id=" + id, api: "https://verqivia-company-review.asnad-jajarm.workers.dev/v1/identity/" + id, discovery: "https://verqivia.ir/.well-known/verqivia.json" },
     interop: profileMetadata.interop || { w3c_vc: "adapter_planned", openid4vci: "adapter_planned", gleif_lei: "not_present", bimi: "not_present", gs1_digital_link: "adapter_planned" },
     disclaimer: profileMetadata.disclaimer || "Experimental VERQIVIA profile. It is not a legal certification, trademark registration or universal trust score.",
@@ -1043,7 +1044,7 @@ async function createOrUpdateIdentityBundle(request, env, payload) {
     statements.push(db.prepare("UPDATE verqivia_identities SET identity_json=?,record_metadata_json=?,profile_metadata_json=?,revision=?,updated_at=? WHERE nothing_id=? AND revision=?").bind(identityJson, metadataJson, profileMetadataJson, revision, now, id, Number(payload.expected_revision)));
   }
   if (identityAction !== "UNCHANGED") {
-    statements.push(db.prepare("INSERT INTO verqivia_identity_audit (nothing_id,revision,actor,action,identity_sha256,occurred_at) VALUES (?,?,?,?,?,?)").bind(id, revision, "admin:" + actor.slice(0,8), identityAction, await hashHex(identityJson), now));
+    statements.push(db.prepare("INSERT INTO verqivia_identity_audit (nothing_id,revision,actor,action,identity_sha256,occurred_at) VALUES (?,?,?,?,?,?)").bind(id, revision, "admin", identityAction, await hashHex(identityJson), now));
   }
   for (const item of evidence) statements.push(db.prepare("INSERT OR IGNORE INTO verqivia_evidence (evidence_id,record_json,created_at) VALUES (?,?,?)").bind(item.evidence_id, canonicalJson(item), now));
   for (const item of procedures) statements.push(db.prepare("INSERT OR IGNORE INTO verqivia_procedures (procedure_id,version,record_json,created_at) VALUES (?,?,?,?)").bind(item.id, item.version, canonicalJson(item), now));
