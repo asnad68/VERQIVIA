@@ -45,8 +45,8 @@ class AdminQaD1 {
             request_id: p[0], organization_name: p[1], organization_domain: p[2],
             recipient_email: p[3], record_id: p[4], record_url: p[5], claims_json: p[6],
             claims_sha256: p[7], token_sha256: p[8], status: "SENT", created_at: p[9],
-            sent_at: p[10], expires_at: p[11], otp_send_count: p[12], otp_attempts: p[13],
-            updated_at: p[14], otp_hash: null, otp_expires_at: null, otp_sent_at: null,
+            sent_at: p[10], expires_at: p[11], otp_send_count: 0, otp_attempts: 0,
+            updated_at: p[12], otp_hash: null, otp_expires_at: null, otp_sent_at: null,
             reviewer_email_hash: null, response_json: null
           };
           return { meta: { changes: 1 } };
