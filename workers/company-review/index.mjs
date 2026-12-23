@@ -619,7 +619,443 @@ async function publicStatus(env, recordId) {
   return { record_id: id, organization: latest.organization_name, status: publicStatusValue, confirmed_claims: [],
     message: "A request being sent or a response being received does not mean the organization has confirmed the claims." };
 }
-export async function handleRequest(request, env) {
+export 
+function identityProblem(status, code, detail) {
+  throw new ApiError(status, code, detail);
+}
+function identityObject(value, field) {
+  if (!value || Array.isArray(value) || typeof value !== "object") identityProblem(400, "INVALID_IDENTITY_BUNDLE", field + " must be an object.");
+  return value;
+}
+function identityArray(value, field, max = 500) {
+  if (!Array.isArray(value) || value.length > max) identityProblem(400, "INVALID_IDENTITY_BUNDLE", field + " must be an array with at most " + max + " items.");
+  return value;
+}
+function identityId(value, pattern, field) {
+  if (typeof value !== "string" || !pattern.test(value)) identityProblem(400, "INVALID_IDENTITY_BUNDLE", field + " has an invalid identifier.");
+  return value;
+}
+function jsonClone(value) {
+  return JSON.parse(JSON.stringify(value));
+}
+function parseStoredJson(value, field) {
+  try {
+    const parsed = JSON.parse(value);
+    if (!parsed || typeof parsed !== "object") throw new Error("bad stored value");
+    return parsed;
+  } catch {
+    identityProblem(503, "IDENTITY_STORAGE_CORRUPT", "A stored " + field + " record could not be read.");
+  }
+}
+function validDateTime(value) {
+  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value) && Number.isFinite(Date.parse(value));
+}
+function validateIdentityRecord(identity) {
+  identityObject(identity, "identity");
+  identityId(identity.nothing_id, /^NTH-\d{6}$/, "identity.nothing_id");
+  text(identity.version, "identity.version", 40);
+  identityObject(identity.subject, "identity.subject");
+  text(identity.subject.name, "identity.subject.name", 240);
+  text(identity.subject.type, "identity.subject.type", 80);
+  const claims = identityArray(identity.claims, "identity.claims", 100);
+  if (!claims.length) identityProblem(400, "INVALID_IDENTITY_BUNDLE", "An identity must contain at least one claim.");
+  const claimIds = new Set();
+  for (const claim of claims) {
+    identityObject(claim, "claim");
+    identityId(claim.claim_id, /^CLM-\d{6}$/, "claim.claim_id");
+    if (claimIds.has(claim.claim_id)) identityProblem(400, "DUPLICATE_CLAIM_ID", "Claim identifiers must be unique within an identity.");
+    claimIds.add(claim.claim_id);
+    text(claim.statement, "claim.statement", 2000);
+    if (!["VERIFIED","SOURCE-VERIFIED","SELF-CLAIMED","NOT-VERIFIED","INCONCLUSIVE","REVOKED"].includes(claim.status)) {
+      identityProblem(400, "INVALID_CLAIM_STATUS", "A claim has an unsupported status.");
+    }
+    for (const field of ["valid_from","valid_until"]) {
+      if (claim[field] !== undefined && !validDateTime(claim[field])) identityProblem(400, "INVALID_CLAIM_DATE", "A claim validity date is invalid.");
+    }
+  }
+  if (identity.revocation !== undefined) {
+    identityObject(identity.revocation, "identity.revocation");
+    if (!["NOT_REVOKED","REVOKED"].includes(identity.revocation.status)) identityProblem(400, "INVALID_REVOCATION_STATUS", "The identity revocation status is invalid.");
+    if (identity.revocation.status === "REVOKED" && !validDateTime(identity.revocation.revoked_at)) identityProblem(400, "INVALID_REVOCATION_DATE", "A revoked identity must include a valid revoked_at timestamp.");
+  }
+  return { identityId: identity.nothing_id, claimIds };
+}
+function validateEvidenceRecord(record) {
+  identityObject(record, "evidence record");
+  identityId(record.evidence_id, /^EVD-\d{6}$/, "evidence.evidence_id");
+  text(record.version, "evidence.version", 40);
+  text(record.type, "evidence.type", 80);
+  identityObject(record.source, "evidence.source");
+  text(record.source.reference, "evidence.source.reference", 2000);
+  if (!validDateTime(record.collected_at)) identityProblem(400, "INVALID_EVIDENCE_DATE", "Evidence collected_at must be an ISO-8601 date-time.");
+  identityObject(record.integrity, "evidence.integrity");
+  text(record.integrity.method, "evidence.integrity.method", 80);
+  return record.evidence_id;
+}
+function validateProcedureRecord(record) {
+  identityObject(record, "procedure");
+  const id = text(record.id, "procedure.id", 128);
+  if (!/^NOTHING-[A-Z0-9._:-]+$/.test(id)) identityProblem(400, "INVALID_PROCEDURE_ID", "Procedure IDs must begin with NOTHING-.");
+  const version = text(record.version, "procedure.version", 40);
+  text(record.title, "procedure.title", 200);
+  const allowed = identityArray(record.allowed_results, "procedure.allowed_results", 20);
+  if (!allowed.length || allowed.some((item) => !["VERIFIED","SOURCE-VERIFIED","NOT-VERIFIED","INCONCLUSIVE"].includes(item))) {
+    identityProblem(400, "INVALID_PROCEDURE_RESULTS", "A procedure must define supported verification results.");
+  }
+  return { id, version };
+}
+function validateEventRecord(record, identityIdValue, claimIds) {
+  identityObject(record, "verification event");
+  identityId(record.event_id, /^VER-\d{6}$/, "event.event_id");
+  text(record.version, "event.version", 40);
+  if (record.subject !== identityIdValue) identityProblem(400, "EVENT_SUBJECT_MISMATCH", "Every verification event must reference the identity in this bundle.");
+  if (!claimIds.has(record.claim_id)) identityProblem(400, "EVENT_CLAIM_NOT_FOUND", "A verification event references a claim that is not in this identity.");
+  if (!validDateTime(record.occurred_at)) identityProblem(400, "INVALID_EVENT_DATE", "Event occurred_at must be an ISO-8601 date-time.");
+  identityObject(record.procedure, "event.procedure");
+  text(record.procedure.id, "event.procedure.id", 128);
+  text(record.procedure.version, "event.procedure.version", 40);
+  identityObject(record.result, "event.result");
+  if (!["VERIFIED","SOURCE-VERIFIED","NOT-VERIFIED","INCONCLUSIVE"].includes(record.result.status)) identityProblem(400, "INVALID_EVENT_RESULT", "The verification event result is unsupported.");
+  text(record.result.scope, "event.result.scope", 2000);
+  identityArray(record.evidence || [], "event.evidence", 100);
+  for (const id of (record.evidence || [])) identityId(id, /^EVD-\d{6}$/, "event.evidence[]");
+  if (record.supersedes !== undefined) identityId(record.supersedes, /^VER-\d{6}$/, "event.supersedes");
+  return record.event_id;
+}
+function decodeB64Url(value, field) {
+  if (typeof value !== "string" || !/^[A-Za-z0-9_-]+$/.test(value)) identityProblem(400, "INVALID_PROOF", field + " must be unpadded base64url.");
+  const padded = value.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - value.length % 4) % 4);
+  const binary = atob(padded);
+  return Uint8Array.from(binary, (char) => char.charCodeAt(0));
+}
+async function verifyIdentityProof(envelope, identity, registry) {
+  identityObject(envelope, "proof envelope");
+  identityId(envelope.envelope_id, /^CRD-\d{6}$/, "proof.envelope_id");
+  if (envelope.version !== "0.1" || envelope.resource_type !== "identity" || envelope.resource_id !== identity.nothing_id) {
+    identityProblem(400, "INVALID_PROOF_RESOURCE", "A proof must bind to the exact identity in this bundle.");
+  }
+  if (typeof envelope.resource_hash !== "string" || !/^[a-f0-9]{64}$/.test(envelope.resource_hash)) identityProblem(400, "INVALID_PROOF_HASH", "A proof resource_hash is invalid.");
+  identityObject(envelope.issuer, "proof.issuer");
+  identityObject(envelope.proof, "proof.proof");
+  if (envelope.proof.type !== "NOTHING-ED25519" || envelope.proof.proof_purpose !== "assertion" || !validDateTime(envelope.proof.created)) {
+    identityProblem(400, "INVALID_PROOF", "The proof type, purpose or timestamp is invalid.");
+  }
+  const signature = decodeB64Url(envelope.proof.signature, "proof.signature");
+  if (signature.length !== 64) identityProblem(400, "INVALID_PROOF_SIGNATURE", "An Ed25519 signature must be 64 bytes.");
+  if (!registry || registry.registry_id !== "NOTHING-ISSUER-REGISTRY" || registry.version !== "0.1" || !Array.isArray(registry.issuers)) {
+    identityProblem(400, "ISSUER_REGISTRY_REQUIRED", "A valid issuer registry is required to verify this proof.");
+  }
+  const issuer = registry.issuers.find((item) => item && item.issuer_id === envelope.issuer.issuer_id);
+  const key = issuer && Array.isArray(issuer.keys) ? issuer.keys.find((item) => item && item.key_id === envelope.issuer.key_id) : null;
+  if (!issuer || !key || !["ACTIVE","DEMO"].includes(issuer.status) || key.type !== "Ed25519" || key.status !== "ACTIVE") {
+    return { valid: false, state: "INVALID", checks: { resource_matches: true, resource_hash_matches: false, issuer_registered: Boolean(issuer), key_active: false, key_lifecycle_valid: false, signature_valid: false }, reason: "The proof issuer or active key is not present in the trusted registry." };
+  }
+  const expectedHash = await hashHex(canonicalJson(identity));
+  if (envelope.resource_hash !== expectedHash) {
+    return { valid: false, state: "INVALID", checks: { resource_matches: true, resource_hash_matches: false, issuer_registered: true, key_active: true, key_lifecycle_valid: false, signature_valid: false }, calculatedHash: expectedHash, issuerId: issuer.issuer_id, keyId: key.key_id, reason: "The resource hash does not match the stored identity." };
+  }
+  const created = Date.parse(envelope.proof.created);
+  const validFrom = key.valid_from ? Date.parse(key.valid_from) : null;
+  const validUntil = key.valid_until ? Date.parse(key.valid_until) : null;
+  if ((validFrom !== null && (!Number.isFinite(validFrom) || created < validFrom)) || (validUntil !== null && (!Number.isFinite(validUntil) || created > validUntil))) {
+    return { valid: false, state: "INVALID", checks: { resource_matches: true, resource_hash_matches: true, issuer_registered: true, key_active: true, key_lifecycle_valid: false, signature_valid: false }, calculatedHash: expectedHash, issuerId: issuer.issuer_id, keyId: key.key_id, reason: "The proof was created outside the key validity window." };
+  }
+  const signingDocument = {
+    envelope_id: envelope.envelope_id,
+    version: envelope.version,
+    resource_type: envelope.resource_type,
+    resource_id: envelope.resource_id,
+    resource_hash: envelope.resource_hash,
+    issuer: envelope.issuer,
+    proof: { type: envelope.proof.type, created: envelope.proof.created, proof_purpose: envelope.proof.proof_purpose }
+  };
+  try {
+    const publicKeyBytes = decodeB64Url(key.public_key, "issuer key public_key");
+    if (publicKeyBytes.length !== 32) throw new Error("invalid key size");
+    const publicKey = await crypto.subtle.importKey("raw", publicKeyBytes, { name: "Ed25519" }, false, ["verify"]);
+    const valid = await crypto.subtle.verify({ name: "Ed25519" }, publicKey, signature, new TextEncoder().encode(canonicalJson(signingDocument)));
+    return {
+      valid, state: valid ? "VALID" : "INVALID",
+      checks: { resource_matches: true, resource_hash_matches: true, issuer_registered: true, key_active: true, key_lifecycle_valid: true, signature_valid: valid },
+      calculatedHash: expectedHash, issuerId: issuer.issuer_id, keyId: key.key_id,
+      reason: valid ? "SHA-256 resource binding and Ed25519 signature verified by the Worker." : "Ed25519 signature verification failed."
+    };
+  } catch {
+    return { valid: false, state: "UNAVAILABLE", checks: { resource_matches: true, resource_hash_matches: true, issuer_registered: true, key_active: true, key_lifecycle_valid: true, signature_valid: false }, calculatedHash: expectedHash, issuerId: issuer.issuer_id, keyId: key.key_id, reason: "The Worker runtime could not execute Ed25519 verification." };
+  }
+}
+function identityMeta(row, identity) {
+  const metadata = parseStoredJson(row.record_metadata_json || "{}", "identity metadata");
+  return {
+    api_version: "1",
+    protocol_version: identity.version || "0.1",
+    generated_at: row.updated_at,
+    demo: metadata.classification === "signed_synthetic_demo"
+  };
+}
+async function readIdentityRow(db, id) {
+  const row = await db.prepare("SELECT nothing_id,identity_json,record_metadata_json,profile_metadata_json,revision,created_at,updated_at FROM verqivia_identities WHERE nothing_id=?").bind(id).first();
+  if (!row) identityProblem(404, "NOT_FOUND", "The requested VERQIVIA ID does not exist.");
+  return row;
+}
+async function identityEvents(db, id) {
+  const rows = await db.prepare("SELECT event_id,record_json,occurred_at FROM verqivia_verification_events WHERE nothing_id=? ORDER BY occurred_at,event_id").bind(id).all();
+  return (rows.results || []).map((row) => {
+    const record = parseStoredJson(row.record_json, "verification event");
+    return { ...record, id: record.event_id, event_id: record.event_id };
+  });
+}
+function claimValidity(claim, at = Date.now()) {
+  const from = claim.valid_from ? Date.parse(claim.valid_from) : null;
+  const until = claim.valid_until ? Date.parse(claim.valid_until) : null;
+  if (from !== null && Number.isFinite(from) && at < from) return "NOT_YET_VALID";
+  if (until !== null && Number.isFinite(until) && at >= until) return "EXPIRED";
+  if (from !== null || until !== null) return "CURRENT";
+  return "NOT_TIME_BOUNDED";
+}
+function currentClaimEvent(events, claimId) {
+  const relevant = events.filter((item) => item.claim_id === claimId).sort((a,b) => Date.parse(b.occurred_at)-Date.parse(a.occurred_at));
+  const superseded = new Set(relevant.filter((item) => item.supersedes).map((item) => item.supersedes));
+  return relevant.find((item) => !superseded.has(item.event_id || item.id)) || null;
+}
+async function identityProofRows(db, id) {
+  const rows = await db.prepare("SELECT envelope_id,record_json,created_at FROM verqivia_proofs WHERE nothing_id=? ORDER BY envelope_id").bind(id).all();
+  return rows.results || [];
+}
+async function getIdentity(request, env, id) {
+  if (!/^NTH-\d{6}$/.test(id)) identityProblem(400, "INVALID_ID", "nothing_id must match NTH-XXXXXX.");
+  const db = database(env);
+  const row = await readIdentityRow(db, id);
+  const identity = parseStoredJson(row.identity_json, "identity");
+  const metadata = parseStoredJson(row.record_metadata_json || "{}", "identity metadata");
+  const events = await identityEvents(db, id);
+  const byClaim = identity.claims.map((claim) => {
+    const event = currentClaimEvent(events, claim.claim_id);
+    const currentVerification = event ? {
+      event_id: event.event_id, status: event.result.status, occurred_at: event.occurred_at,
+      scope: event.result.scope, procedure: event.procedure, evidence_ids: event.evidence || []
+    } : null;
+    return {
+      id: claim.claim_id, claim_id: claim.claim_id, statement: claim.statement,
+      status: event ? event.result.status : claim.status, recorded_status: claim.status,
+      current_verification: currentVerification,
+      validity: { state: claimValidity(claim), evaluated_at: nowIso(), valid_from: claim.valid_from || null, valid_until: claim.valid_until || null }
+    };
+  });
+  const registryRow = await db.prepare("SELECT record_json FROM verqivia_issuer_registry WHERE registry_id='NOTHING-ISSUER-REGISTRY'").first();
+  const registry = registryRow ? parseStoredJson(registryRow.record_json, "issuer registry") : null;
+  const proofRows = await identityProofRows(db, id);
+  const proofReferences = [];
+  for (const proofRow of proofRows) {
+    const envelope = parseStoredJson(proofRow.record_json, "proof envelope");
+    const verification = registry ? await verifyIdentityProof(envelope, identity, registry) : { valid: false, state: "UNAVAILABLE", reason: "No issuer registry is stored." };
+    proofReferences.push({
+      envelope_id: envelope.envelope_id, resource_hash: envelope.resource_hash,
+      verification: { valid: verification.valid === true, state: verification.state },
+      url: "/v1/proofs/" + envelope.envelope_id
+    });
+  }
+  return {
+    data: {
+      id, nothing_id: id, version: identity.version, subject: identity.subject,
+      claims: byClaim, revocation: identity.revocation || { status: "NOT_REVOKED" },
+      cryptographic_proofs: proofReferences, recordMetadata: metadata, revision: Number(row.revision)
+    },
+    meta: identityMeta(row, identity)
+  };
+}
+async function getIdentityEvents(env, id) {
+  if (!/^NTH-\d{6}$/.test(id)) identityProblem(400, "INVALID_ID", "nothing_id must match NTH-XXXXXX.");
+  const db = database(env);
+  const row = await readIdentityRow(db, id);
+  const identity = parseStoredJson(row.identity_json, "identity");
+  return { data: { nothing_id: id, events: await identityEvents(db, id) }, meta: identityMeta(row, identity) };
+}
+async function getEvidence(env, id) {
+  if (!/^EVD-\d{6}$/.test(id)) identityProblem(400, "INVALID_ID", "evidence_id must match EVD-XXXXXX.");
+  const row = await database(env).prepare("SELECT record_json,created_at FROM verqivia_evidence WHERE evidence_id=?").bind(id).first();
+  if (!row) identityProblem(404, "NOT_FOUND", "The requested evidence record does not exist.");
+  const record = parseStoredJson(row.record_json, "evidence");
+  return { data: { ...record, id, evidence_id: id }, meta: { api_version: "1", protocol_version: record.version || "0.1", generated_at: row.created_at, demo: false } };
+}
+async function getProcedure(env, id, version) {
+  if (!/^NOTHING-[A-Z0-9._:-]+$/.test(id) || !version) identityProblem(400, "INVALID_ID", "procedure_id or version is invalid.");
+  const row = await database(env).prepare("SELECT record_json,created_at FROM verqivia_procedures WHERE procedure_id=? AND version=?").bind(id, version).first();
+  if (!row) identityProblem(404, "NOT_FOUND", "The requested procedure version does not exist.");
+  const record = parseStoredJson(row.record_json, "procedure");
+  return { data: record, meta: { api_version: "1", protocol_version: record.version || "0.1", generated_at: row.created_at, demo: false } };
+}
+async function getProof(env, id) {
+  if (!/^CRD-\d{6}$/.test(id)) identityProblem(400, "INVALID_ID", "envelope_id must match CRD-XXXXXX.");
+  const db = database(env);
+  const proofRow = await db.prepare("SELECT nothing_id,record_json,created_at FROM verqivia_proofs WHERE envelope_id=?").bind(id).first();
+  if (!proofRow) identityProblem(404, "NOT_FOUND", "The requested cryptographic proof does not exist.");
+  const identityRow = await readIdentityRow(db, proofRow.nothing_id);
+  const identity = parseStoredJson(identityRow.identity_json, "identity");
+  const envelope = parseStoredJson(proofRow.record_json, "proof envelope");
+  const registryRow = await db.prepare("SELECT record_json FROM verqivia_issuer_registry WHERE registry_id='NOTHING-ISSUER-REGISTRY'").first();
+  const registry = registryRow ? parseStoredJson(registryRow.record_json, "issuer registry") : null;
+  const verification = registry ? await verifyIdentityProof(envelope, identity, registry) : { valid: false, state: "UNAVAILABLE", reason: "No issuer registry is stored." };
+  return { data: { envelope, verification }, meta: identityMeta(identityRow, identity) };
+}
+async function getIdentityProfile(env, id) {
+  if (!/^NTH-\d{6}$/.test(id)) identityProblem(400, "INVALID_ID", "nothing_id must match NTH-XXXXXX.");
+  const db = database(env);
+  const row = await readIdentityRow(db, id);
+  const identity = parseStoredJson(row.identity_json, "identity");
+  const profileMetadata = parseStoredJson(row.profile_metadata_json || "{}", "portable profile metadata");
+  const events = await identityEvents(db, id);
+  const proofRows = await identityProofRows(db, id);
+  const claims = identity.claims.map((claim) => {
+    const event = currentClaimEvent(events, claim.claim_id);
+    return {
+      claim_id: claim.claim_id, statement: claim.statement,
+      status: event ? event.result.status : claim.status,
+      validity: { state: claimValidity(claim), evaluated_at: nowIso(), valid_from: claim.valid_from || null, valid_until: claim.valid_until || null },
+      ...(claim.valid_from ? { valid_from: claim.valid_from } : {}),
+      ...(claim.valid_until ? { valid_until: claim.valid_until } : {}),
+      ...(event ? { current_event_id: event.event_id, scope: event.result.scope, evidence_ids: event.evidence || [] } : {})
+    };
+  });
+  const proofReferences = [];
+  for (const proofRow of proofRows) {
+    const envelope = parseStoredJson(proofRow.record_json, "proof envelope");
+    const link = "https://verqivia.ir/v1/proofs/" + envelope.envelope_id;
+    const registryRow = await db.prepare("SELECT record_json FROM verqivia_issuer_registry WHERE registry_id='NOTHING-ISSUER-REGISTRY'").first();
+    const registry = registryRow ? parseStoredJson(registryRow.record_json, "issuer registry") : null;
+    const verification = registry ? await verifyIdentityProof(envelope, identity, registry) : { valid: false, state: "UNAVAILABLE" };
+    proofReferences.push({ envelope_id: envelope.envelope_id, resource_hash: envelope.resource_hash, verification: { valid: verification.valid === true, state: verification.state }, url: link });
+  }
+  const profile = {
+    profile_type: "VERQIVIA-PORTABLE-VERIFICATION-PROFILE", profile_version: "0.2-draft",
+    verqivia_id: id, subject: identity.subject,
+    status: identity.revocation?.status === "REVOKED" ? "REVOKED" : "ACTIVE",
+    identifiers: profileMetadata.identifiers || [], domains: profileMetadata.domains || [],
+    claims, relationships: profileMetadata.relationships || [],
+    verification: { resolution_version: "cloudflare-d1/1", verification_event_count: events.length, evidence_count: Number((await db.prepare("SELECT COUNT(*) AS count FROM verqivia_evidence").first())?.count || 0) },
+    links: { verify: "https://verqivia.ir/verify.html?id=" + id, api: "https://verqivia-company-review.asnad-jajarm.workers.dev/v1/identity/" + id, discovery: "https://verqivia.ir/.well-known/verqivia.json" },
+    interop: profileMetadata.interop || { w3c_vc: "adapter_planned", openid4vci: "adapter_planned", gleif_lei: "not_present", bimi: "not_present", gs1_digital_link: "adapter_planned" },
+    disclaimer: profileMetadata.disclaimer || "Experimental VERQIVIA profile. It is not a legal certification, trademark registration or universal trust score.",
+    ...(proofReferences.length ? { proofs: proofReferences } : {})
+  };
+  return { data: profile, meta: identityMeta(row, identity) };
+}
+async function createOrUpdateIdentityBundle(request, env, payload) {
+  const actor = adminToken(request, env);
+  const db = database(env);
+  const { identityId: id, claimIds } = validateIdentityRecord(payload.identity);
+  const evidence = identityArray(payload.evidence || [], "evidence", 300);
+  const events = identityArray(payload.verification_events || [], "verification_events", 300);
+  const procedures = identityArray(payload.procedures || [], "procedures", 100);
+  const proofs = identityArray(payload.proofs || [], "proofs", 20);
+  const recordMetadata = payload.record_metadata === undefined ? {} : identityObject(payload.record_metadata, "record_metadata");
+  const profileMetadata = payload.profile_metadata === undefined ? {} : identityObject(payload.profile_metadata, "profile_metadata");
+  const registry = payload.issuer_registry === undefined ? null : identityObject(payload.issuer_registry, "issuer_registry");
+  if (canonicalJson(recordMetadata).length > 12000 || canonicalJson(profileMetadata).length > 24000) identityProblem(413, "METADATA_TOO_LARGE", "Identity metadata exceeds the configured size limit.");
+  const evidenceIds = new Set(evidence.map(validateEvidenceRecord));
+  if (evidenceIds.size !== evidence.length) identityProblem(400, "DUPLICATE_EVIDENCE_ID", "Evidence identifiers must be unique in a bundle.");
+  const procedureKeys = new Set();
+  for (const item of procedures) {
+    const key = validateProcedureRecord(item);
+    const joined = key.id + "@@" + key.version;
+    if (procedureKeys.has(joined)) identityProblem(400, "DUPLICATE_PROCEDURE", "Procedure versions must be unique in a bundle.");
+    procedureKeys.add(joined);
+  }
+  const eventIds = new Set();
+  for (const item of events) {
+    const eventId = validateEventRecord(item, id, claimIds);
+    if (eventIds.has(eventId)) identityProblem(400, "DUPLICATE_EVENT_ID", "Verification event IDs must be unique in a bundle.");
+    eventIds.add(eventId);
+  }
+  const now = nowIso();
+  const currentIdentity = await db.prepare("SELECT identity_json,record_metadata_json,profile_metadata_json,revision FROM verqivia_identities WHERE nothing_id=?").bind(id).first();
+  let revision = 1;
+  let identityAction = "CREATED";
+  const identityJson = canonicalJson(payload.identity);
+  const metadataJson = canonicalJson(recordMetadata);
+  const profileMetadataJson = canonicalJson(profileMetadata);
+  if (currentIdentity) {
+    const same = currentIdentity.identity_json === identityJson &&
+      (currentIdentity.record_metadata_json || "{}") === metadataJson &&
+      (currentIdentity.profile_metadata_json || "{}") === profileMetadataJson;
+    if (same) {
+      revision = Number(currentIdentity.revision);
+      identityAction = "UNCHANGED";
+    } else {
+      if (!Number.isInteger(payload.expected_revision) || Number(payload.expected_revision) !== Number(currentIdentity.revision)) {
+        identityProblem(409, "EXPECTED_REVISION_REQUIRED", "Updating an existing identity requires its current expected_revision. No data was changed.");
+      }
+      revision = Number(currentIdentity.revision) + 1;
+      identityAction = "UPDATED";
+    }
+  } else if (payload.expected_revision !== undefined) {
+    identityProblem(409, "IDENTITY_NOT_FOUND", "expected_revision was supplied, but this identity does not exist.");
+  }
+  const availableEvidence = new Set(evidenceIds);
+  for (const item of evidence) {
+    const existing = await db.prepare("SELECT record_json FROM verqivia_evidence WHERE evidence_id=?").bind(item.evidence_id).first();
+    if (existing && existing.record_json !== canonicalJson(item)) identityProblem(409, "IMMUTABLE_EVIDENCE_CONFLICT", "An existing evidence ID cannot be overwritten.");
+  }
+  for (const eventRecord of events) {
+    const procedureKey = eventRecord.procedure.id + "@@" + eventRecord.procedure.version;
+    let procedure = procedures.find((item) => item.id + "@@" + item.version === procedureKey);
+    if (!procedure) {
+      const existing = await db.prepare("SELECT record_json FROM verqivia_procedures WHERE procedure_id=? AND version=?").bind(eventRecord.procedure.id, eventRecord.procedure.version).first();
+      if (existing) procedure = parseStoredJson(existing.record_json, "procedure");
+    }
+    if (!procedure) identityProblem(400, "EVENT_PROCEDURE_NOT_FOUND", "A verification event references an unpublished procedure version.");
+    if (!procedure.allowed_results.includes(eventRecord.result.status)) identityProblem(400, "EVENT_RESULT_NOT_ALLOWED", "A verification event result is not allowed by its procedure.");
+    for (const evidenceId of eventRecord.evidence || []) {
+      if (!availableEvidence.has(evidenceId)) {
+        const existingEvidence = await db.prepare("SELECT evidence_id FROM verqivia_evidence WHERE evidence_id=?").bind(evidenceId).first();
+        if (!existingEvidence) identityProblem(400, "EVENT_EVIDENCE_NOT_FOUND", "A verification event references evidence that does not exist.");
+      }
+    }
+    const existingEvent = await db.prepare("SELECT record_json FROM verqivia_verification_events WHERE event_id=?").bind(eventRecord.event_id).first();
+    if (existingEvent && existingEvent.record_json !== canonicalJson(eventRecord)) identityProblem(409, "IMMUTABLE_EVENT_CONFLICT", "An existing verification event cannot be overwritten.");
+  }
+  for (const item of procedures) {
+    const existing = await db.prepare("SELECT record_json FROM verqivia_procedures WHERE procedure_id=? AND version=?").bind(item.id, item.version).first();
+    if (existing && existing.record_json !== canonicalJson(item)) identityProblem(409, "IMMUTABLE_PROCEDURE_CONFLICT", "A published procedure version cannot be overwritten.");
+  }
+  let effectiveRegistry = registry;
+  const currentRegistry = await db.prepare("SELECT record_json FROM verqivia_issuer_registry WHERE registry_id='NOTHING-ISSUER-REGISTRY'").first();
+  if (currentRegistry) {
+    const savedRegistry = parseStoredJson(currentRegistry.record_json, "issuer registry");
+    if (registry && canonicalJson(savedRegistry) !== canonicalJson(registry)) identityProblem(409, "ISSUER_REGISTRY_CONFLICT", "The trusted issuer registry is immutable in this endpoint. Publish a separately reviewed key-rotation change.");
+    effectiveRegistry = savedRegistry;
+  } else if (registry) {
+    if (registry.registry_id !== "NOTHING-ISSUER-REGISTRY" || registry.version !== "0.1" || !Array.isArray(registry.issuers)) identityProblem(400, "INVALID_ISSUER_REGISTRY", "Issuer registry format is invalid.");
+  }
+  for (const proof of proofs) {
+    if (!effectiveRegistry) identityProblem(400, "ISSUER_REGISTRY_REQUIRED", "A trusted issuer registry must be included before publishing a proof.");
+    await verifyIdentityProof(proof, payload.identity, effectiveRegistry).then((result) => {
+      if (result.state !== "VALID") identityProblem(400, "PROOF_VERIFICATION_FAILED", "A supplied cryptographic proof did not pass hash, key-lifecycle and signature checks.");
+    });
+    const existing = await db.prepare("SELECT record_json FROM verqivia_proofs WHERE envelope_id=?").bind(proof.envelope_id).first();
+    if (existing && existing.record_json !== canonicalJson(proof)) identityProblem(409, "IMMUTABLE_PROOF_CONFLICT", "An existing proof envelope cannot be overwritten.");
+  }
+
+  const statements = [];
+  if (identityAction === "CREATED") {
+    statements.push(db.prepare("INSERT INTO verqivia_identities (nothing_id,identity_json,record_metadata_json,profile_metadata_json,revision,created_at,updated_at) VALUES (?,?,?,?,1,?,?)").bind(id, identityJson, metadataJson, profileMetadataJson, now, now));
+  } else if (identityAction === "UPDATED") {
+    statements.push(db.prepare("UPDATE verqivia_identities SET identity_json=?,record_metadata_json=?,profile_metadata_json=?,revision=?,updated_at=? WHERE nothing_id=? AND revision=?").bind(identityJson, metadataJson, profileMetadataJson, revision, now, id, Number(payload.expected_revision)));
+  }
+  if (identityAction !== "UNCHANGED") {
+    statements.push(db.prepare("INSERT INTO verqivia_identity_audit (nothing_id,revision,actor,action,identity_sha256,occurred_at) VALUES (?,?,?,?,?,?)").bind(id, revision, "admin:" + actor.slice(0,8), identityAction, await hashHex(identityJson), now));
+  }
+  for (const item of evidence) statements.push(db.prepare("INSERT OR IGNORE INTO verqivia_evidence (evidence_id,record_json,created_at) VALUES (?,?,?)").bind(item.evidence_id, canonicalJson(item), now));
+  for (const item of procedures) statements.push(db.prepare("INSERT OR IGNORE INTO verqivia_procedures (procedure_id,version,record_json,created_at) VALUES (?,?,?,?)").bind(item.id, item.version, canonicalJson(item), now));
+  for (const item of events) statements.push(db.prepare("INSERT OR IGNORE INTO verqivia_verification_events (event_id,nothing_id,record_json,occurred_at,created_at) VALUES (?,?,?,?,?)").bind(item.event_id, id, canonicalJson(item), item.occurred_at, now));
+  for (const item of proofs) statements.push(db.prepare("INSERT OR IGNORE INTO verqivia_proofs (envelope_id,nothing_id,record_json,created_at) VALUES (?,?,?,?)").bind(item.envelope_id, id, canonicalJson(item), now));
+  if (registry && !currentRegistry) statements.push(db.prepare("INSERT INTO verqivia_issuer_registry (registry_id,version,record_json,updated_at) VALUES (?,?,?,?)").bind(registry.registry_id, registry.version, canonicalJson(registry), now));
+  await db.batch(statements);
+  const audit = await db.prepare("SELECT COUNT(*) AS count FROM verqivia_identity_audit WHERE nothing_id=?").bind(id).first();
+  return { nothing_id: id, revision, action: identityAction, evidence_received: evidence.length, events_received: events.length, procedures_received: procedures.length, proofs_received: proofs.length, audit_events: Number(audit?.count || 0), persisted: true };
+}
+
+async function handleRequest(request, env) {
   let corsHeaders;
   try {
     corsHeaders = corsFor(request, env);
@@ -627,18 +1063,46 @@ export async function handleRequest(request, env) {
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/+$/, "") || "/";
     if (request.method === "GET" && path === "/readyz") {
-      try { await database(env).prepare("SELECT 1 AS ok").first(); return jsonResponse({ status: "ready", database: true }, 200, corsHeaders); }
-      catch { return jsonResponse(errorPayload(503, "DATABASE_NOT_READY", "The company-review database is not ready."), 503, corsHeaders); }
+      try {
+        await database(env).prepare("SELECT 1 AS ok FROM verqivia_identities LIMIT 1").first();
+        await database(env).prepare("SELECT 1 AS ok FROM company_confirmation_requests LIMIT 1").first();
+        return jsonResponse({ status: "ready", database: true, identity_api: true }, 200, corsHeaders);
+      } catch {
+        return jsonResponse(errorPayload(503, "DATABASE_NOT_READY", "The required VERQIVIA D1 schema is not ready."), 503, corsHeaders);
+      }
     }
     if (request.method === "GET" && path === "/v1/company-review/status") return jsonResponse({ data: await publicStatus(env, url.searchParams.get("record_id") || "") }, 200, corsHeaders);
     if (request.method === "GET" && path === "/v1/admin/company-review/requests") return jsonResponse({ data: await listRequests(request, env, url) }, 200, corsHeaders);
     if (request.method === "GET" && path === "/v1/admin/company-review/request") return jsonResponse({ data: await adminRequest(request, env, url) }, 200, corsHeaders);
     if (request.method === "GET" && path === "/v1/admin/company-review/email-status") return jsonResponse({ data: await emailStatus(request, env) }, 200, corsHeaders);
-    const postRoutes = new Set(["/v1/admin/email/test","/v1/admin/company-review/otp-test","/v1/admin/company-review/request","/v1/admin/company-review/resolve","/v1/company-review/details","/v1/company-review/send-code","/v1/company-review/respond"]);
+
+    const parts = path.split("/").filter(Boolean).map((part) => {
+      try { return decodeURIComponent(part); } catch { identityProblem(400, "INVALID_PATH", "The request path contains invalid encoding."); }
+    });
+    if (request.method === "GET" && parts.length === 3 && parts[0] === "v1" && parts[1] === "identity") {
+      return jsonResponse(await getIdentity(request, env, parts[2]), 200, corsHeaders);
+    }
+    if (request.method === "GET" && parts.length === 4 && parts[0] === "v1" && parts[1] === "identity" && parts[3] === "verification-events") {
+      return jsonResponse(await getIdentityEvents(env, parts[2]), 200, corsHeaders);
+    }
+    if (request.method === "GET" && parts.length === 4 && parts[0] === "v1" && parts[1] === "identity" && parts[3] === "profile") {
+      return jsonResponse(await getIdentityProfile(env, parts[2]), 200, corsHeaders);
+    }
+    if (request.method === "GET" && parts.length === 3 && parts[0] === "v1" && parts[1] === "evidence") {
+      return jsonResponse(await getEvidence(env, parts[2]), 200, corsHeaders);
+    }
+    if (request.method === "GET" && parts.length === 3 && parts[0] === "v1" && parts[1] === "proofs") {
+      return jsonResponse(await getProof(env, parts[2]), 200, corsHeaders);
+    }
+    if (request.method === "GET" && parts.length === 4 && parts[0] === "v1" && parts[1] === "procedures") {
+      return jsonResponse(await getProcedure(env, parts[2], parts[3]), 200, corsHeaders);
+    }
+    const postRoutes = new Set(["/v1/admin/identity/bundle","/v1/admin/email/test","/v1/admin/company-review/otp-test","/v1/admin/company-review/request","/v1/admin/company-review/resolve","/v1/company-review/details","/v1/company-review/send-code","/v1/company-review/respond"]);
     if (request.method === "POST" && postRoutes.has(path)) {
       const payload = await readJson(request);
       let result;
-      if (path === "/v1/admin/email/test") result = await testEmail(request, env);
+      if (path === "/v1/admin/identity/bundle") result = await createOrUpdateIdentityBundle(request, env, payload);
+      else if (path === "/v1/admin/email/test") result = await testEmail(request, env);
       else if (path === "/v1/admin/company-review/otp-test") result = await createOtpTestInvitation(request, env);
       else if (path === "/v1/admin/company-review/request") result = await invitation(request, env, payload);
       else if (path === "/v1/admin/company-review/resolve") result = await resolveRequest(request, env, payload);
@@ -647,11 +1111,11 @@ export async function handleRequest(request, env) {
       else result = await submitResponse(env, payload);
       return jsonResponse({ data: result }, 200, corsHeaders);
     }
-    return jsonResponse(errorPayload(404, "NOT_FOUND", "The requested VERQIVIA company-review endpoint was not found."), 404, corsHeaders);
+    return jsonResponse(errorPayload(404, "NOT_FOUND", "The requested VERQIVIA endpoint was not found."), 404, corsHeaders);
   } catch (error) {
     const status = error instanceof ApiError ? error.status : 503;
-    const code = error instanceof ApiError ? error.code : "COMPANY_REVIEW_UNAVAILABLE";
-    const detail = error instanceof ApiError ? error.detail : "The company-review service could not complete the request.";
+    const code = error instanceof ApiError ? error.code : "VERQIVIA_API_UNAVAILABLE";
+    const detail = error instanceof ApiError ? error.detail : "The VERQIVIA API could not complete the request.";
     return jsonResponse(errorPayload(status, code, detail), status, corsHeaders || {});
   }
 }
