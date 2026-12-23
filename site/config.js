@@ -14,3 +14,6 @@ window.NOTHING_WALLET_ENABLED = false;
 window.NOTHING_IDENTITY_CONTROL_ENABLED = false;
 window.NOTHING_GOOGLE_CLIENT_ID = "";
 window.NOTHING_WALLET_AUTH_ENABLED = false;
+
+// Organization registration and membership use DNS TXT plus short-lived email-code sessions.
+window.NOTHING_ORGANIZATION_SELF_SERVICE_ENABLED = true;
