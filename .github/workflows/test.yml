@@ -52,6 +52,23 @@ jobs:
           node --check tests/test_company_review.js
           node --check tests/test_verification_state.js
           node --test tests/test_portal_draft.js tests/test_portal_auth.js tests/test_company_review.js tests/test_verification_state.js
+      - name: Test D1 backup encryption round-trip
+        shell: bash
+        env:
+          BACKUP_TEST_PASSPHRASE: "VERQIVIA-ci-only-encryption-test-passphrase"
+        run: |
+          set -euo pipefail
+          temp_dir="$(mktemp -d)"
+          trap 'rm -rf "$temp_dir"' EXIT
+          export VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE="$BACKUP_TEST_PASSPHRASE"
+          printf '%s\\n' 'VERQIVIA test-only backup payload' > "$temp_dir/plain.sql"
+          openssl enc -aes-256-cbc -salt -pbkdf2 -iter 600000 -md sha256 \\
+            -pass env:VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE \\
+            -in "$temp_dir/plain.sql" -out "$temp_dir/plain.sql.enc"
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 \\
+            -pass env:VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE \\
+            -in "$temp_dir/plain.sql.enc" -out "$temp_dir/restored.sql"
+          cmp --silent "$temp_dir/plain.sql" "$temp_dir/restored.sql"
       - name: Validate deployment YAML syntax
         run: |
           ruby -e 'require "yaml"; d = YAML.load_file("render.yaml"); raise "render.yaml must be a mapping" unless d.is_a?(Hash)'
