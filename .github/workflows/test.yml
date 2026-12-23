@@ -45,6 +45,7 @@ jobs:
           node --check scripts/seed-cloudflare-identity.mjs
           node --test tests/identity-api.test.mjs
           node --test tests/organization-api.test.mjs
+          node --test tests/organization-registration-success.test.mjs
           node --test tests/company-review-otp.test.mjs
           node --test tests/company-review-otp-admin.test.mjs
           node --check site/assets/verification-state.js
