@@ -277,6 +277,37 @@ jobs:
 
           echo "Live identity, event, evidence, procedure, portable profile, Ed25519 proof, and public-source isolation checks passed."
 
+      - name: Verify organization self-service security boundaries
+        shell: bash
+        env:
+          API_ORIGIN: ${{ steps.worker_url.outputs.origin }}
+        run: |
+          set -euo pipefail
+          ORIGIN_HEADER="Origin: https://verqivia.ir"
+
+          READY="$(curl --fail-with-body --silent --show-error -H "$ORIGIN_HEADER" "$API_ORIGIN/readyz")"
+          printf '%s' "$READY" | jq -e '.organization_api == true and .identity_api == true' > /dev/null
+
+          HTTP_CODE="$(curl --silent --show-error --output /tmp/verqivia-org-session-unauthorized.json --write-out '%{http_code}' -H "$ORIGIN_HEADER" "$API_ORIGIN/v1/organization/session")"
+          test "$HTTP_CODE" = "401"
+          jq -e '.code == "ORGANIZATION_AUTH_REQUIRED"' /tmp/verqivia-org-session-unauthorized.json > /dev/null
+
+          HTTP_CODE="$(curl --silent --show-error --output /tmp/verqivia-org-public-mail-domain.json --write-out '%{http_code}' \
+            -X POST -H "$ORIGIN_HEADER" -H "Content-Type: application/json" \
+            --data '{"organization_name":"Synthetic Boundary Check","domain":"gmail.com","owner_name":"Synthetic QA","owner_email":"owner@gmail.com"}' \
+            "$API_ORIGIN/v1/organization/registration/start")"
+          test "$HTTP_CODE" = "400"
+          jq -e '.code == "ORGANIZATION_DOMAIN_REQUIRED"' /tmp/verqivia-org-public-mail-domain.json > /dev/null
+
+          HTTP_CODE="$(curl --silent --show-error --output /tmp/verqivia-org-domain-mismatch.json --write-out '%{http_code}' \
+            -X POST -H "$ORIGIN_HEADER" -H "Content-Type: application/json" \
+            --data '{"organization_name":"Synthetic Boundary Check","domain":"example.com","owner_name":"Synthetic QA","owner_email":"owner@gmail.com"}' \
+            "$API_ORIGIN/v1/organization/registration/start")"
+          test "$HTTP_CODE" = "400"
+          jq -e '.code == "EMAIL_DOMAIN_MISMATCH"' /tmp/verqivia-org-domain-mismatch.json > /dev/null
+
+          echo "Organization API is enabled; unauthenticated workspace access is rejected; public mailbox domains and mismatched owner emails are rejected before creating any organization record or sending email."
+
       - name: Send provider smoke test (not proof of inbox delivery)
         if: ${{ steps.credentials.outputs.resend_present == 'true' && github.event_name == 'workflow_dispatch' && inputs.run_email_test == true }}
         id: email_test
