@@ -4,10 +4,10 @@ compatibility_date = "2026-12-19"
 workers_dev = true
 
 [vars]
-NOTHING_PUBLIC_SITE_ORIGIN = "https://asnad68.github.io/VERQIVIA"
-NOTHING_ALLOWED_ORIGIN = "https://asnad68.github.io"
-NOTHING_EMAIL_FROM = "VERQIVIA <onboarding@resend.dev>"
-NOTHING_COMPANY_REVIEW_SENDER_DOMAIN = ""
+NOTHING_PUBLIC_SITE_ORIGIN = "https://verqivia.ir"
+NOTHING_ALLOWED_ORIGIN = "https://verqivia.ir,https://www.verqivia.ir,https://asnad68.github.io"
+NOTHING_EMAIL_FROM = "VERQIVIA <notifications@mail.verqivia.ir>"
+NOTHING_COMPANY_REVIEW_SENDER_DOMAIN = "mail.verqivia.ir"
 NOTHING_COMPANY_REVIEW_ENABLED = "false"
 
 [[d1_databases]]
