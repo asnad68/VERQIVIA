@@ -237,6 +237,46 @@ jobs:
           NOTHING_COMPANY_REVIEW_ADMIN_TOKEN: ${{ secrets.NOTHING_COMPANY_REVIEW_ADMIN_TOKEN }}
         run: node scripts/seed-cloudflare-identity.mjs
 
+      - name: Verify live VERQIVIA identity API and D1 records
+        shell: bash
+        env:
+          API_ORIGIN: ${{ steps.worker_url.outputs.origin }}
+        run: |
+          set -euo pipefail
+          ORIGIN_HEADER="Origin: https://verqivia.ir"
+
+          IDENTITY="$(curl --fail-with-body --silent --show-error -H "$ORIGIN_HEADER" "$API_ORIGIN/v1/identity/NTH-000001")"
+          printf '%s' "$IDENTITY" | jq -e '.data.nothing_id == "NTH-000001" and .data.claims[0].claim_id == "CLM-000001"' > /dev/null
+
+          EVENTS="$(curl --fail-with-body --silent --show-error -H "$ORIGIN_HEADER" "$API_ORIGIN/v1/identity/NTH-000001/verification-events")"
+          printf '%s' "$EVENTS" | jq -e '.data.nothing_id == "NTH-000001" and (.data.events | length == 1)' > /dev/null
+
+          EVIDENCE_ID="$(printf '%s' "$EVENTS" | jq -r '.data.events[0].evidence[0]')"
+          test -n "$EVIDENCE_ID"
+          EVIDENCE="$(curl --fail-with-body --silent --show-error -H "$ORIGIN_HEADER" "$API_ORIGIN/v1/evidence/$EVIDENCE_ID")"
+          printf '%s' "$EVIDENCE" | jq -e --arg id "$EVIDENCE_ID" '.data.evidence_id == $id' > /dev/null
+
+          PROCEDURE_ID="$(printf '%s' "$EVENTS" | jq -r '.data.events[0].procedure.id')"
+          PROCEDURE_VERSION="$(printf '%s' "$EVENTS" | jq -r '.data.events[0].procedure.version')"
+          PROCEDURE="$(curl --fail-with-body --silent --show-error -H "$ORIGIN_HEADER" "$API_ORIGIN/v1/procedures/$PROCEDURE_ID/$PROCEDURE_VERSION")"
+          printf '%s' "$PROCEDURE" | jq -e --arg id "$PROCEDURE_ID" --arg version "$PROCEDURE_VERSION" '.data.id == $id and .data.version == $version' > /dev/null
+
+          PROFILE="$(curl --fail-with-body --silent --show-error -H "$ORIGIN_HEADER" "$API_ORIGIN/v1/identity/NTH-000001/profile")"
+          printf '%s' "$PROFILE" | jq -e '.data.verqivia_id == "NTH-000001" and .data.profile_type == "VERQIVIA-PORTABLE-VERIFICATION-PROFILE"' > /dev/null
+
+          PROOF_ID="$(printf '%s' "$IDENTITY" | jq -r '.data.cryptographic_proofs[0].envelope_id')"
+          test -n "$PROOF_ID"
+          PROOF="$(curl --fail-with-body --silent --show-error -H "$ORIGIN_HEADER" "$API_ORIGIN/v1/proofs/$PROOF_ID")"
+          printf '%s' "$PROOF" | jq -e '.data.verification.valid == true and .data.verification.state == "VALID"' > /dev/null
+
+          SPACEX="$(curl --fail-with-body --silent --show-error -H "$ORIGIN_HEADER" "$API_ORIGIN/v1/identity/NTH-000002")"
+          printf '%s' "$SPACEX" | jq -e '.data.recordMetadata.classification == "public_source_research" and (.data.cryptographic_proofs | length == 0)' > /dev/null
+
+          SPACEX_PROFILE="$(curl --fail-with-body --silent --show-error -H "$ORIGIN_HEADER" "$API_ORIGIN/v1/identity/NTH-000002/profile")"
+          printf '%s' "$SPACEX_PROFILE" | jq -e '.data.verqivia_id == "NTH-000002" and .data.subject.name == "Space Exploration Technologies Corp."' > /dev/null
+
+          echo "Live identity, event, evidence, procedure, portable profile, Ed25519 proof, and public-source isolation checks passed."
+
       - name: Send provider smoke test (not proof of inbox delivery)
         if: ${{ steps.credentials.outputs.resend_present == 'true' && github.event_name == 'workflow_dispatch' && inputs.run_email_test == true }}
         id: email_test
