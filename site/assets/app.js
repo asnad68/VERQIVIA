@@ -171,6 +171,7 @@
       mode: "live",
       nothingId,
       identity: identityPayload.data,
+      recordMetadata: identityPayload.data.recordMetadata || {},
       events,
       evidence: evidencePayloads
         .map((payload) => payload?.data)
@@ -745,16 +746,6 @@
     showState({ loading: true, result: false, notFound: false });
 
     try {
-      // Keep the SpaceX public-source record on its dedicated static path. This
-      // avoids collisions with live API identifiers and prevents borrowing the
-      // proof that belongs only to the synthetic NTH-000001 demo.
-      if (nothingId === "NTH-000002") {
-        const publicSourceRecord = await loadDemo(nothingId);
-        if (!publicSourceRecord) throw new Error("The SpaceX public-source research record is not available.");
-        await render(publicSourceRecord);
-        return;
-      }
-
       if (API_BASE) {
         try {
           await render(await loadLive(nothingId));
