@@ -1,0 +1,491 @@
+(() => {
+  "use strict";
+
+  const API_BASE = String(window.NOTHING_API_BASE || "").replace(/\/+$/, "");
+  const byId = (id) => document.getElementById(id);
+  let accessToken = null;
+  let registrationId = null;
+  let ownerChallengeId = null;
+  let loginChallengeId = null;
+  let inviteState = null;
+  let inviteChallengeId = null;
+  let currentProfile = null;
+  let currentSession = null;
+  let globalTimer = null;
+
+  function setStatus(id, message, kind = "") {
+    const element = byId(id);
+    if (!element) return;
+    element.textContent = message;
+    element.classList.toggle("is-error", kind === "error");
+    element.classList.toggle("is-ok", kind === "ok");
+  }
+
+  function globalMessage(message) {
+    const element = byId("org-global-status");
+    if (!element) return;
+    element.textContent = message;
+    element.classList.add("visible");
+    if (globalTimer) clearTimeout(globalTimer);
+    globalTimer = setTimeout(() => element.classList.remove("visible"), 6000);
+  }
+
+  function clearSession() {
+    accessToken = null;
+    currentProfile = null;
+    currentSession = null;
+    byId("org-workspace").hidden = true;
+    byId("org-access").hidden = false;
+  }
+
+  async function api(path, options = {}) {
+    if (!API_BASE) throw new Error("The organization API is not configured on this website.");
+    const headers = { Accept: "application/json", ...(options.headers || {}) };
+    if (options.body !== undefined) headers["Content-Type"] = "application/json";
+    if (options.auth !== false && accessToken) headers.Authorization = "Bearer " + accessToken;
+    const response = await fetch(API_BASE + path, {
+      method: options.method || "GET",
+      headers,
+      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      cache: "no-store",
+      credentials: "omit"
+    });
+    const envelope = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      if (response.status === 401 && options.auth !== false) clearSession();
+      throw new Error(envelope?.detail || envelope?.error?.detail || "The VERQIVIA service returned HTTP " + response.status + ".");
+    }
+    return envelope.data || envelope;
+  }
+
+  async function activateSession(result) {
+    if (!result?.session?.access_token) throw new Error("The service did not return a valid sign-in session.");
+    accessToken = result.session.access_token;
+    byId("org-access").hidden = true;
+    byId("org-workspace").hidden = false;
+    await loadWorkspace();
+    globalMessage("Organization workspace opened. The short-lived session is held only in this page.");
+  }
+
+  function addText(parent, tag, value, className) {
+    const el = document.createElement(tag);
+    el.textContent = String(value ?? "");
+    if (className) el.className = className;
+    parent.appendChild(el);
+    return el;
+  }
+
+  async function startRegistration(event) {
+    event.preventDefault();
+    registrationId = null;
+    ownerChallengeId = null;
+    byId("org-dns-panel").hidden = true;
+    byId("org-owner-code-panel").hidden = true;
+    const button = byId("org-start-button");
+    button.disabled = true;
+    setStatus("org-registration-status", "Creating a short-lived DNS challenge…");
+    try {
+      const result = await api("/v1/organization/registration/start", {
+        method: "POST",
+        auth: false,
+        body: {
+          organization_name: byId("org-name").value,
+          domain: byId("org-domain").value,
+          owner_name: byId("org-owner-name").value,
+          owner_email: byId("org-owner-email").value
+        }
+      });
+      registrationId = result.organization_id;
+      byId("org-dns-name").textContent = result.record_name;
+      byId("org-dns-value").textContent = result.record_value;
+      byId("org-dns-panel").hidden = false;
+      setStatus("org-registration-status", "DNS challenge created for " + result.domain + ". Publish the TXT record, then verify it.", "ok");
+      globalMessage("DNS challenge created. No organization identity has been confirmed yet.");
+    } catch (error) {
+      setStatus("org-registration-status", error.message, "error");
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function checkDomain() {
+    if (!registrationId) return;
+    const button = byId("org-check-dns");
+    button.disabled = true;
+    setStatus("org-registration-status", "Checking the exact DNS TXT record…");
+    try {
+      const result = await api("/v1/organization/registration/verify-domain", {
+        method: "POST",
+        auth: false,
+        body: { organization_id: registrationId }
+      });
+      ownerChallengeId = result.challenge_id;
+      byId("org-owner-code-panel").hidden = false;
+      setStatus(
+        "org-registration-status",
+        result.status === "domain_verified_code_recently_sent"
+          ? "DNS control is verified. A code was recently sent; check the same-domain mailbox."
+          : "DNS control is verified. A one-time code was sent to " + result.email_hint + ".",
+        "ok"
+      );
+    } catch (error) {
+      setStatus("org-registration-status", error.message, "error");
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function completeRegistration() {
+    if (!registrationId || !ownerChallengeId) return;
+    const button = byId("org-complete-registration");
+    button.disabled = true;
+    setStatus("org-registration-status", "Verifying the owner mailbox and creating the workspace…");
+    try {
+      const result = await api("/v1/organization/registration/verify-code", {
+        method: "POST",
+        auth: false,
+        body: {
+          organization_id: registrationId,
+          challenge_id: ownerChallengeId,
+          code: byId("org-owner-code").value.trim(),
+          owner_name: byId("org-owner-name").value
+        }
+      });
+      await activateSession(result);
+      setStatus("org-registration-status", "Organization workspace created.", "ok");
+    } catch (error) {
+      setStatus("org-registration-status", error.message, "error");
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function startLogin(event) {
+    event.preventDefault();
+    loginChallengeId = null;
+    byId("org-login-code-panel").hidden = true;
+    const button = byId("org-login-start");
+    button.disabled = true;
+    setStatus("org-login-status", "Requesting a one-time sign-in code…");
+    try {
+      const result = await api("/v1/organization/login/start", {
+        method: "POST",
+        auth: false,
+        body: { email: byId("org-login-email").value }
+      });
+      loginChallengeId = result.challenge_id;
+      byId("org-login-code-panel").hidden = false;
+      setStatus("org-login-status", "If an active organization account exists for this address, a code has been sent. Check Inbox, Updates and Spam.");
+    } catch (error) {
+      setStatus("org-login-status", error.message, "error");
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function verifyLogin() {
+    if (!loginChallengeId) return;
+    const button = byId("org-login-verify");
+    button.disabled = true;
+    try {
+      const result = await api("/v1/organization/login/verify", {
+        method: "POST",
+        auth: false,
+        body: { challenge_id: loginChallengeId, code: byId("org-login-code").value.trim() }
+      });
+      await activateSession(result);
+      setStatus("org-login-status", "Signed in.", "ok");
+    } catch (error) {
+      setStatus("org-login-status", error.message, "error");
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function startInviteAcceptance() {
+    if (!inviteState) return;
+    const button = byId("org-invite-start");
+    button.disabled = true;
+    setStatus("org-invite-status", "Requesting a verification code for the invited address…");
+    try {
+      const result = await api("/v1/organization/invitations/accept/start", {
+        method: "POST",
+        auth: false,
+        body: { invitation_id: inviteState.invitationId, token: inviteState.token }
+      });
+      inviteChallengeId = result.challenge_id;
+      byId("org-invite-code-panel").hidden = false;
+      byId("org-invite-description").textContent =
+        "Invitation for " + result.organization_name + ". Role: " + result.role + ". A code was sent to " + result.email_hint + ".";
+      setStatus("org-invite-status", "Check the invited organization mailbox for the one-time code.", "ok");
+    } catch (error) {
+      setStatus("org-invite-status", error.message, "error");
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function acceptInvite() {
+    if (!inviteState || !inviteChallengeId) return;
+    const button = byId("org-invite-accept");
+    button.disabled = true;
+    try {
+      const result = await api("/v1/organization/invitations/accept", {
+        method: "POST",
+        auth: false,
+        body: {
+          invitation_id: inviteState.invitationId,
+          token: inviteState.token,
+          challenge_id: inviteChallengeId,
+          code: byId("org-invite-code").value.trim(),
+          display_name: byId("org-invite-name").value
+        }
+      });
+      inviteState = null;
+      await activateSession(result);
+      setStatus("org-invite-status", "Invitation accepted.", "ok");
+    } catch (error) {
+      setStatus("org-invite-status", error.message, "error");
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function loadWorkspace() {
+    const session = await api("/v1/organization/session");
+    currentSession = session;
+    byId("org-workspace-name").textContent = session.organization.name;
+    byId("org-workspace-meta").textContent =
+      session.organization.domain + " · " + session.organization.identity_id;
+    byId("org-workspace-role").textContent =
+      session.user.display_name + " · " + session.user.role;
+    byId("org-public-record-link").href =
+      "./verify.html?id=" + encodeURIComponent(session.organization.identity_id);
+    await loadProfile();
+    const canManageTeam = ["OWNER", "ADMIN"].includes(session.user.role);
+    byId("org-members-section").hidden = !canManageTeam;
+    byId("org-audit-section").hidden = !canManageTeam;
+    byId("org-invite-form").hidden = !canManageTeam;
+    if (canManageTeam) {
+      await Promise.all([loadUsers(), loadAudit()]);
+    }
+  }
+
+  async function loadProfile() {
+    const result = await api("/v1/organization/profile");
+    currentProfile = result;
+    const identity = result.identity;
+    byId("org-profile-name").value = identity.subject?.name || "";
+    byId("org-profile-website").value = identity.subject?.website || "";
+    byId("org-profile-description").value = identity.subject?.description || "";
+    const claims = (identity.claims || []).filter((claim) => claim.status === "SELF-CLAIMED");
+    byId("org-profile-claims").value = claims.map((claim) => claim.statement).join("\n");
+    byId("org-profile-name").disabled = !["OWNER", "ADMIN"].includes(currentSession.user.role);
+    byId("org-profile-website").disabled = !["OWNER", "ADMIN"].includes(currentSession.user.role);
+    byId("org-profile-description").disabled = !["OWNER", "ADMIN"].includes(currentSession.user.role);
+    byId("org-profile-claims").disabled = !["OWNER", "ADMIN", "EDITOR"].includes(currentSession.user.role);
+    byId("org-save-profile").disabled = !["OWNER", "ADMIN", "EDITOR"].includes(currentSession.user.role);
+    setStatus("org-profile-status", "Loaded revision " + result.revision + ". The domain-control claim is protected and cannot be edited here.", "ok");
+  }
+
+  async function saveProfile(event) {
+    event.preventDefault();
+    if (!currentProfile) return;
+    const existing = (currentProfile.identity.claims || []).filter((claim) => claim.status === "SELF-CLAIMED");
+    const statements = byId("org-profile-claims").value
+      .split(/\r?\n/)
+      .map((value) => value.trim())
+      .filter(Boolean);
+    if (statements.length > 20) {
+      setStatus("org-profile-status", "Enter no more than 20 self-claimed statements.", "error");
+      return;
+    }
+    const claims = statements.map((statement, index) => ({
+      ...(existing[index] ? { claim_id: existing[index].claim_id } : {}),
+      statement
+    }));
+    const button = byId("org-save-profile");
+    button.disabled = true;
+    setStatus("org-profile-status", "Saving with revision control…");
+    try {
+      const result = await api("/v1/organization/profile", {
+        method: "POST",
+        body: {
+          expected_revision: currentProfile.revision,
+          subject: {
+            name: byId("org-profile-name").value,
+            website: byId("org-profile-website").value,
+            description: byId("org-profile-description").value
+          },
+          claims
+        }
+      });
+      setStatus("org-profile-status", "Saved revision " + result.revision + ". New statements remain SELF-CLAIMED.", "ok");
+      await loadProfile();
+      globalMessage("Organization identity changes saved with an audit event.");
+    } catch (error) {
+      setStatus("org-profile-status", error.message, "error");
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  function userRow(user) {
+    const row = document.createElement("div");
+    row.className = "org-member";
+    const main = document.createElement("div");
+    main.className = "org-member-main";
+    addText(main, "strong", user.display_name || user.email);
+    addText(main, "small", user.email + " · " + user.role + " · " + user.status);
+    row.appendChild(main);
+    if (user.role !== "OWNER" && user.status === "ACTIVE") {
+      const controls = document.createElement("div");
+      controls.className = "org-member-controls";
+      const select = document.createElement("select");
+      for (const role of ["ADMIN", "EDITOR", "REVIEWER"]) {
+        const option = document.createElement("option");
+        option.value = role;
+        option.textContent = role;
+        option.selected = user.role === role;
+        if (currentSession.user.role === "ADMIN" && role === "ADMIN") option.disabled = true;
+        select.appendChild(option);
+      }
+      const change = document.createElement("button");
+      change.type = "button";
+      change.className = "button secondary";
+      change.textContent = "Change role";
+      change.addEventListener("click", async () => {
+        change.disabled = true;
+        try {
+          await api("/v1/organization/users/role", {
+            method: "POST",
+            body: { user_id: user.user_id, role: select.value }
+          });
+          globalMessage("Member role updated.");
+          await loadUsers();
+        } catch (error) {
+          globalMessage(error.message);
+        } finally {
+          change.disabled = false;
+        }
+      });
+      const revoke = document.createElement("button");
+      revoke.type = "button";
+      revoke.className = "button secondary";
+      revoke.textContent = "Revoke access";
+      revoke.addEventListener("click", async () => {
+        if (!window.confirm("Revoke this member's organization access?")) return;
+        revoke.disabled = true;
+        try {
+          await api("/v1/organization/users/revoke", {
+            method: "POST",
+            body: { user_id: user.user_id }
+          });
+          globalMessage("Member access revoked.");
+          await loadUsers();
+        } catch (error) {
+          globalMessage(error.message);
+        } finally {
+          revoke.disabled = false;
+        }
+      });
+      controls.append(select, change, revoke);
+      row.appendChild(controls);
+    }
+    return row;
+  }
+
+  async function loadUsers() {
+    const result = await api("/v1/organization/users");
+    const list = byId("org-members-list");
+    list.replaceChildren();
+    for (const user of result.users || []) list.appendChild(userRow(user));
+    if (!result.users?.length) addText(list, "p", "No active organization members.", "note");
+  }
+
+  async function loadAudit() {
+    const result = await api("/v1/organization/audit");
+    const list = byId("org-audit-list");
+    list.replaceChildren();
+    for (const event of result.events || []) {
+      const row = document.createElement("div");
+      row.className = "org-audit-item";
+      addText(row, "strong", event.action);
+      addText(row, "small", event.occurred_at + " · actor " + (event.actor_user_id || "system"));
+      if (event.target_id) addText(row, "p", "Target: " + event.target_id);
+      list.appendChild(row);
+    }
+    if (!result.events?.length) addText(list, "p", "No organization activity recorded yet.", "note");
+  }
+
+  async function createInvitation(event) {
+    event.preventDefault();
+    const button = byId("org-send-invitation");
+    button.disabled = true;
+    setStatus("org-invite-create-status", "Sending a private invitation…");
+    try {
+      const result = await api("/v1/organization/invitations", {
+        method: "POST",
+        body: {
+          email: byId("org-member-email").value,
+          role: byId("org-member-role").value
+        }
+      });
+      setStatus("org-invite-create-status", "Invitation sent to " + result.email_hint + ". It expires on " + result.expires_at + ".", "ok");
+      byId("org-member-email").value = "";
+      globalMessage("Team invitation sent. Access is activated only after the invitee verifies their mailbox.");
+    } catch (error) {
+      setStatus("org-invite-create-status", error.message, "error");
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function logout() {
+    try {
+      if (accessToken) await api("/v1/organization/session/logout", { method: "POST", body: {} });
+    } catch {}
+    clearSession();
+    globalMessage("Signed out. The session token has been discarded from this page.");
+  }
+
+  function readInviteFromFragment() {
+    const raw = window.location.hash.replace(/^#/, "");
+    const params = new URLSearchParams(raw);
+    const invitationId = params.get("invite");
+    const token = params.get("token");
+    if (!invitationId || !token) return;
+    inviteState = { invitationId, token };
+    history.replaceState(null, "", window.location.pathname + window.location.search);
+    byId("org-invite-panel").hidden = false;
+    byId("org-invite-description").textContent = "A private organization invitation is ready. Request a one-time code to the invited organization mailbox.";
+  }
+
+  function wire() {
+    byId("org-registration-form").addEventListener("submit", startRegistration);
+    byId("org-check-dns").addEventListener("click", checkDomain);
+    byId("org-complete-registration").addEventListener("click", completeRegistration);
+    byId("org-copy-dns").addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(byId("org-dns-value").textContent);
+        globalMessage("DNS TXT value copied.");
+      } catch {
+        globalMessage("Clipboard access is unavailable. Select and copy the TXT value manually.");
+      }
+    });
+    byId("org-login-form").addEventListener("submit", startLogin);
+    byId("org-login-verify").addEventListener("click", verifyLogin);
+    byId("org-invite-start").addEventListener("click", startInviteAcceptance);
+    byId("org-invite-accept").addEventListener("click", acceptInvite);
+    byId("org-profile-form").addEventListener("submit", saveProfile);
+    byId("org-invite-form").addEventListener("submit", createInvitation);
+    byId("org-logout").addEventListener("click", logout);
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", () => { wire(); readInviteFromFragment(); });
+  } else {
+    wire();
+    readInviteFromFragment();
+  }
+})();
