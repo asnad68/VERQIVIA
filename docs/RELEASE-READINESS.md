@@ -13,7 +13,7 @@
 - **Automated validation:** the current full CI run [#1057](https://github.com/asnad68/VERQIVIA/actions/runs/51423649721) passed its main test job and PostgreSQL integration job. At the last check, the container job had built the API and payment-worker images successfully; the enrollment-gateway image was still building.
 - **Live email test:** the private synthetic QA process previously sent the test link and a separate OTP email, and the mailbox owner located the code email. Submitting a fresh code in the browser and confirming the `RESPONSE_RECEIVED_UNVERIFIED` transition has not yet been evidenced. This is separate from the identity API and is not required for public identity reads.
 - **Public organization invitations:** disabled. `NOTHING_COMPANY_REVIEW_ENABLED=false`. No real company has been contacted by this workflow; no company has been confirmed.
-- **Organization Portal:** remains in local-draft mode. `site/portal-config.js` intentionally has blank API/OIDC issuer/client/audience values. Public identity registration, organization login, tenant-specific editing and organization self-service onboarding are not enabled.
+- **Organization Workspace:** a separate DNS-verified self-service flow is implemented at `/organization.html` and connected to the existing Worker/D1. It supports domain TXT challenge, same-domain email OTP, short-lived memory-only sessions, OWNER/ADMIN/EDITOR/REVIEWER roles, invitations, profile revisions and audit history. It does not provide legal-entity or representative-authority verification. Live security-boundary smoke checks are being added to deployment; see [ORGANIZATION-WORKSPACE.md](ORGANIZATION-WORKSPACE.md). The older `site/portal-config.js` pilot portal remains draft-only and has no OIDC issuer/client/audience configuration.
 - **General enrollment API:** not connected to the public site. `NOTHING_ENROLLMENT_API_BASE` remains blank; the Cloudflare Worker identity read API does not claim to implement the broader Python enrollment/authentication API.
 - **Render:** the attempted free Blueprint previously returned `need_payment_info`; no Render service or database was created. No paid replacement was created.
 - **Hosting boundary:** the current Worker and D1 deployment uses the existing Cloudflare setup; free-tier limits apply. It is a controlled pilot component, not a high-availability production guarantee.
@@ -34,7 +34,8 @@ The identity/verification core is now connected to a persistent store for the pu
 The two demonstration records are now stored in Cloudflare D1 rather than being read only from local site JSON. The signed proof belongs exclusively to the synthetic `NTH-000001` fixture. The SpaceX record remains independent public-source research; it is not issued, signed, approved, endorsed or authorized by SpaceX.
 
 The implementation is **not yet a complete public organization onboarding product**:
-- **Not enabled:** public self-registration, organization OIDC sign-in, a multi-tenant Portal, company-managed profile editing, public company invitations, wallet login and payments.
+- **Enabled in the controlled pilot:** self-service organization registration after DNS TXT and same-domain mailbox checks, OTP login, organization profile editing and scoped team roles through the new Organization Workspace.
+- **Not enabled:** OIDC/SSO, wallet login, payments, public company-review invitations and automatic outreach. DNS/mailbox checks do not prove legal identity or authority to represent a company.
 - **Not yet independently audited:** production key custody/rotation, database backup/restore, monitoring, rate limits, privacy/legal review and external security assessment.
 - **Not yet piloted:** no voluntary real organization has completed a scoped confirmation and authority review.
 
@@ -84,6 +85,7 @@ VERQIVIA is an experimental verification-layer project, not a government registr
 - [Public website](https://asnad68.github.io/VERQIVIA/)
 - [Cloudflare Free company-review deployment](CLOUDFLARE-FREE-COMPANY-REVIEW.md)
 - [Cloudflare persistent identity API](CLOUDFLARE-IDENTITY-API.md)
+- [Organization Workspace](ORGANIZATION-WORKSPACE.md)
 - [Original full-backend free-tier deployment guide](FREE-TIER-DEPLOYMENT.md)
 - [Company confirmation outreach policy](COMPANY-CONFIRMATION-OUTREACH.md)
 - [Product authenticity search proposal](PRODUCT-AUTHENTICITY-SEARCH.md)
