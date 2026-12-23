@@ -1056,6 +1056,728 @@ async function createOrUpdateIdentityBundle(request, env, payload) {
   return { nothing_id: id, revision, action: identityAction, evidence_received: evidence.length, events_received: events.length, procedures_received: procedures.length, proofs_received: proofs.length, audit_events: Number(audit?.count || 0), persisted: true };
 }
 
+
+const ORG_CODE_TTL_SECONDS = 600;
+const ORG_SESSION_TTL_SECONDS = 4 * 60 * 60;
+const ORG_DOMAIN_CHALLENGE_SECONDS = 24 * 60 * 60;
+const ORG_SELF_SERVICE_STATES = new Set(["PENDING_DNS","PENDING_OWNER","ACTIVE","SUSPENDED"]);
+const ORG_ROLES = new Set(["OWNER","ADMIN","EDITOR","REVIEWER"]);
+const ORG_FREE_MAIL_DOMAINS = new Set([
+  "gmail.com","googlemail.com","outlook.com","hotmail.com","live.com","msn.com",
+  "yahoo.com","yahoo.co.uk","yahoo.de","yahoo.fr","yahoo.co.jp","icloud.com",
+  "me.com","mac.com","aol.com","proton.me","protonmail.com","pm.me","gmx.com",
+  "gmx.de","mail.com","yandex.com","yandex.ru","fastmail.com","tuta.com",
+  "tutanota.com","zoho.com","hey.com","qq.com","163.com","126.com"
+]);
+
+function organizationDomain(value) {
+  const domain = normalizeDomain(value);
+  if (ORG_FREE_MAIL_DOMAINS.has(domain) || domain === "localhost" || domain.endsWith(".localhost")) {
+    throw new ApiError(400, "ORGANIZATION_DOMAIN_REQUIRED", "Use an organization's own registered domain, not a public mailbox provider.");
+  }
+  return domain;
+}
+function maskOrganizationEmail(value) {
+  const [local, domain] = String(value).split("@");
+  return (local ? local.slice(0, 1) + "***" : "***") + "@" + (domain || "");
+}
+function orgBearer(request) {
+  const header = String(request.headers.get("Authorization") || "");
+  if (!header.startsWith("Bearer ")) throw new ApiError(401, "ORGANIZATION_AUTH_REQUIRED", "Sign in to the organization workspace to continue.");
+  const token = header.slice(7).trim();
+  if (token.length < 40 || token.length > 200) throw new ApiError(401, "ORGANIZATION_SESSION_INVALID", "The organization session is invalid or expired.");
+  return token;
+}
+async function orgSession(request, env) {
+  const token = orgBearer(request);
+  const sessionHash = await hashHex(token);
+  const row = await database(env).prepare(
+    "SELECT s.session_hash,s.user_id,s.organization_id,s.expires_at,u.email,u.display_name,u.role,u.status AS user_status,o.organization_name,o.domain,o.state AS organization_state,o.nothing_id " +
+    "FROM verqivia_org_sessions s JOIN verqivia_org_users u ON u.user_id=s.user_id " +
+    "JOIN verqivia_organizations o ON o.organization_id=s.organization_id " +
+    "WHERE s.session_hash=? AND s.revoked_at IS NULL"
+  ).bind(sessionHash).first();
+  if (!row || row.user_status !== "ACTIVE" || row.organization_state !== "ACTIVE" || Date.parse(row.expires_at) <= Date.now()) {
+    throw new ApiError(401, "ORGANIZATION_SESSION_INVALID", "The organization session is invalid or expired. Sign in again.");
+  }
+  return row;
+}
+function requireOrgRole(session, roles) {
+  if (!roles.includes(session.role)) throw new ApiError(403, "ORGANIZATION_ROLE_FORBIDDEN", "Your organization role does not allow this action.");
+}
+async function orgRateLimit(request, env, scope, subject, maximum, windowSeconds = 3600) {
+  const ip = String(request.headers.get("CF-Connecting-IP") || "unknown").slice(0, 100);
+  const pepper = String(env.NOTHING_COMPANY_REVIEW_SECRET || "");
+  const bucket = await hashHex(pepper + "|" + scope + "|" + ip + "|" + String(subject).toLowerCase());
+  const db = database(env);
+  const now = nowIso();
+  const resetBefore = new Date(Date.now() - windowSeconds * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
+  await db.prepare(
+    "INSERT INTO verqivia_org_rate_limits(bucket_key,window_started_at,request_count) VALUES(?,?,1) " +
+    "ON CONFLICT(bucket_key) DO UPDATE SET " +
+    "request_count=CASE WHEN window_started_at<=? THEN 1 ELSE request_count+1 END, " +
+    "window_started_at=CASE WHEN window_started_at<=? THEN ? ELSE window_started_at END"
+  ).bind(bucket, now, resetBefore, resetBefore, now).run();
+  const count = await db.prepare("SELECT request_count FROM verqivia_org_rate_limits WHERE bucket_key=?").bind(bucket).first();
+  if (Number(count?.request_count || 0) > maximum) {
+    throw new ApiError(429, "ORGANIZATION_RATE_LIMITED", "Too many attempts. Try again after the rate-limit window.");
+  }
+}
+function dnsTxtValue(value) {
+  const raw = String(value || "").trim();
+  const chunks = raw.match(/"([^"]*)"/g);
+  if (chunks && chunks.length) return chunks.map((part) => part.slice(1, -1)).join("");
+  return raw.replace(/^"|"$/g, "");
+}
+async function resolveOrganizationTxt(recordName) {
+  let response;
+  try {
+    response = await fetch("https://cloudflare-dns.com/dns-query?name=" + encodeURIComponent(recordName) + "&type=TXT", {
+      headers: { accept: "application/dns-json" }
+    });
+  } catch {
+    throw new ApiError(502, "DNS_RESOLVER_UNAVAILABLE", "The DNS resolver could not be reached. Try again shortly.");
+  }
+  if (!response.ok) throw new ApiError(502, "DNS_RESOLVER_UNAVAILABLE", "The DNS resolver returned an unavailable response.");
+  let body;
+  try { body = await response.json(); } catch { throw new ApiError(502, "DNS_RESOLVER_INVALID_RESPONSE", "The DNS resolver returned an invalid response."); }
+  if (Number(body?.Status) !== 0 && Number(body?.Status) !== 3) throw new ApiError(502, "DNS_RESOLVER_ERROR", "The DNS lookup could not be completed.");
+  return (Array.isArray(body?.Answer) ? body.Answer : [])
+    .filter((answer) => Number(answer.type) === 16)
+    .map((answer) => dnsTxtValue(answer.data));
+}
+async function makeOrgCodeChallenge(request, env, details) {
+  await orgRateLimit(request, env, "org-email-code", details.email, 5, 3600);
+  const db = database(env);
+  const now = nowIso();
+  const previous = await db.prepare(
+    "SELECT created_at FROM verqivia_org_auth_challenges WHERE email=? AND purpose=? ORDER BY created_at DESC LIMIT 1"
+  ).bind(details.email, details.purpose).first();
+  if (previous && Date.now() - Date.parse(previous.created_at) < 60_000) {
+    throw new ApiError(429, "ORGANIZATION_CODE_COOLDOWN", "A code was requested recently. Wait at least 60 seconds before requesting another.");
+  }
+  const challengeId = crypto.randomUUID();
+  const code = randomOtp();
+  const pepper = String(env.NOTHING_COMPANY_REVIEW_SECRET || "");
+  if (pepper.length < 32) throw new ApiError(503, "ORGANIZATION_AUTH_NOT_CONFIGURED", "Organization authentication is not configured on this deployment.");
+  const otpHash = await hashHex("verqivia-org-otp|" + challengeId + "|" + code + "|" + pepper);
+  const expiresAt = plusSeconds(now, ORG_CODE_TTL_SECONDS);
+  const textBody =
+    "Your one-time VERQIVIA organization access code is: " + code + "\n\n" +
+    "It expires in 10 minutes. Do not share it. This code only proves access to this email address; it does not prove legal authority or confirm business claims.";
+  const htmlBody =
+    "<p>Your one-time VERQIVIA organization access code is:</p><p style=\"font-size:28px;font-weight:700;letter-spacing:5px\">" +
+    htmlEscape(code) + "</p><p>It expires in 10 minutes. Do not share it.</p>" +
+    "<p>This code only proves access to this email address; it does not prove legal authority or confirm business claims.</p>";
+  await sendEmail(env, details.email, "Your VERQIVIA organization access code", textBody, htmlBody);
+  await db.prepare(
+    "INSERT INTO verqivia_org_auth_challenges(challenge_id,organization_id,user_id,invitation_id,email,purpose,otp_hash,expires_at,attempts,used_at,created_at) VALUES(?,?,?,?,?,?,?,?,0,NULL,?)"
+  ).bind(
+    challengeId, details.organizationId || null, details.userId || null,
+    details.invitationId || null, details.email, details.purpose, otpHash, expiresAt, now
+  ).run();
+  return { challenge_id: challengeId, expires_at: expiresAt, email_hint: maskOrganizationEmail(details.email) };
+}
+async function verifyOrgCode(db, challengeId, code, purpose) {
+  const id = text(challengeId, "challenge_id", 64);
+  const normalizedCode = text(code, "one-time code", 8);
+  if (!/^\d{8}$/.test(normalizedCode)) throw new ApiError(400, "ORGANIZATION_CODE_INVALID", "Enter the eight-digit code sent to the registered email address.");
+  const row = await db.prepare("SELECT * FROM verqivia_org_auth_challenges WHERE challenge_id=? AND purpose=?").bind(id, purpose).first();
+  if (!row || row.used_at || Number(row.attempts || 0) >= 5) throw new ApiError(400, "ORGANIZATION_CODE_INVALID", "The code is invalid, expired or has already been used.");
+  if (Date.parse(row.expires_at) <= Date.now()) throw new ApiError(410, "ORGANIZATION_CODE_EXPIRED", "The code has expired. Request a new one.");
+  const pepper = String(arguments.length > 0 ? "" : "");
+  return row;
+}
+async function codeHashFor(env, challengeId, code) {
+  const pepper = String(env.NOTHING_COMPANY_REVIEW_SECRET || "");
+  return hashHex("verqivia-org-otp|" + challengeId + "|" + code + "|" + pepper);
+}
+async function checkOrgCode(request, env, challengeId, code, purpose) {
+  const db = database(env);
+  const row = await db.prepare("SELECT * FROM verqivia_org_auth_challenges WHERE challenge_id=? AND purpose=?").bind(text(challengeId, "challenge_id", 64), purpose).first();
+  if (!row || row.used_at || Number(row.attempts || 0) >= 5) throw new ApiError(400, "ORGANIZATION_CODE_INVALID", "The code is invalid, expired or has already been used.");
+  if (Date.parse(row.expires_at) <= Date.now()) throw new ApiError(410, "ORGANIZATION_CODE_EXPIRED", "The code has expired. Request a new one.");
+  const supplied = await codeHashFor(env, row.challenge_id, text(code, "one-time code", 8));
+  if (!/^\d{8}$/.test(String(code)) || !safeEqual(String(row.otp_hash), supplied)) {
+    await db.prepare("UPDATE verqivia_org_auth_challenges SET attempts=attempts+1 WHERE challenge_id=? AND used_at IS NULL AND attempts<5")
+      .bind(row.challenge_id).run();
+    throw new ApiError(400, "ORGANIZATION_CODE_INVALID", "The code is incorrect. Check the email and try again.");
+  }
+  return row;
+}
+async function allocateOrgIdentityIds(db) {
+  for (let attempt = 0; attempt < 30; attempt += 1) {
+    const suffix = String(1 + (new DataView(randomBytes(4).buffer).getUint32(0, false) % 999999)).padStart(6, "0");
+    const identityId = "NTH-" + suffix;
+    const claimId = "CLM-" + suffix;
+    const evidenceId = "EVD-" + suffix;
+    const eventId = "VER-" + suffix;
+    const [identity, evidence, event] = await Promise.all([
+      db.prepare("SELECT nothing_id FROM verqivia_identities WHERE nothing_id=?").bind(identityId).first(),
+      db.prepare("SELECT evidence_id FROM verqivia_evidence WHERE evidence_id=?").bind(evidenceId).first(),
+      db.prepare("SELECT event_id FROM verqivia_verification_events WHERE event_id=?").bind(eventId).first()
+    ]);
+    if (!identity && !evidence && !event) return { identityId, claimId, evidenceId, eventId, suffix };
+  }
+  throw new ApiError(503, "IDENTITY_ID_ALLOCATION_FAILED", "A unique VERQIVIA identity identifier could not be allocated. Try again.");
+}
+function domainProcedureRecord() {
+  return {
+    id: "NOTHING-DOMAIN-CONTROL-CHECK",
+    version: "0.1",
+    title: "DNS Domain-Control Challenge Check",
+    description: "Evaluate whether the registrant currently controls the claimed domain by checking an unexpired VERQIVIA DNS TXT challenge.",
+    status: "ACTIVE",
+    method_class: "domain_control",
+    allowed_results: ["SOURCE-VERIFIED", "NOT-VERIFIED", "INCONCLUSIVE"],
+    requires_evidence: true,
+    evidence_types: ["domain_control"],
+    steps: [
+      { step_id: "STEP-01", description: "Validate the expected domain, challenge identifier and expiration." },
+      { step_id: "STEP-02", description: "Resolve the exact _verqivia-ownership DNS TXT record." },
+      { step_id: "STEP-03", description: "Compare the complete TXT value with the issued challenge." },
+      { step_id: "STEP-04", description: "Record the observation as evidence and a time-bounded verification event." }
+    ],
+    published_at: "2026-11-28T00:00:00Z",
+    notes: "Proves control of the challenged DNS record at the check time only. It does not establish legal ownership, company status, trademark rights or representative authority."
+  };
+}
+async function createOrganizationIdentity(db, organization, displayName, now) {
+  const ids = await allocateOrgIdentityIds(db);
+  const domain = organization.domain;
+  const recordName = "_verqivia-ownership." + domain;
+  const claim = {
+    claim_id: ids.claimId,
+    statement: "This organization controls the DNS domain " + domain + ".",
+    status: "SOURCE-VERIFIED",
+    source: { type: "dns_txt_challenge", reference: "dns://" + recordName, checked_at: now },
+    valid_from: now,
+    valid_until: plusDays(now, 30)
+  };
+  const identity = {
+    nothing_id: ids.identityId,
+    version: "0.1",
+    subject: {
+      name: organization.organization_name,
+      type: "business",
+      website: "https://" + domain,
+      description: ""
+    },
+    claims: [claim],
+    revocation: { status: "NOT_REVOKED" }
+  };
+  const evidence = {
+    evidence_id: ids.evidenceId,
+    version: "0.1",
+    type: "domain_control",
+    source: {
+      reference: "dns://" + recordName,
+      title: "VERQIVIA DNS TXT domain-control challenge",
+      publisher: "VERQIVIA"
+    },
+    collected_at: now,
+    integrity: { method: "sha256", value: organization.domain_observation_hash },
+    notes: "A matching TXT challenge was observed at this time. This does not prove legal ownership or representative authority."
+  };
+  const eventRecord = {
+    event_id: ids.eventId,
+    version: "0.1",
+    occurred_at: now,
+    subject: ids.identityId,
+    claim_id: ids.claimId,
+    procedure: { id: "NOTHING-DOMAIN-CONTROL-CHECK", version: "0.1" },
+    verifier: { type: "automated", identifier: "VERQIVIA DNS domain-control service" },
+    evidence: [ids.evidenceId],
+    result: {
+      status: "SOURCE-VERIFIED",
+      scope: "The exact VERQIVIA TXT challenge was present at _verqivia-ownership." + domain + " at " + now + ". This demonstrates DNS control at the check time only; it does not establish legal entity status, ownership or authority to represent the organization.",
+      reason: "The expected DNS TXT challenge value matched the value issued for this registration."
+    }
+  };
+  const metadata = {
+    classification: "organization_controlled",
+    display_name: organization.organization_name,
+    organization_domain: domain,
+    notice: "This record was created after a DNS domain-control challenge and an email mailbox check. DNS control and mailbox access do not prove legal ownership, legal entity status or representative authority."
+  };
+  const profileMetadata = {
+    identifiers: [],
+    domains: [domain],
+    relationships: [],
+    disclaimer: "Organization-controlled VERQIVIA record. DNS control is time-specific and is not legal certification or a universal trust score."
+  };
+  return {
+    ids, identity, evidence, eventRecord, metadata, profileMetadata,
+    identityJson: canonicalJson(identity),
+    metadataJson: canonicalJson(metadata),
+    profileMetadataJson: canonicalJson(profileMetadata)
+  };
+}
+async function createOrgSession(db, userId, organizationId) {
+  const now = nowIso();
+  const token = base64Url(randomBytes(32));
+  const sessionHash = await hashHex(token);
+  const expiresAt = plusSeconds(now, ORG_SESSION_TTL_SECONDS);
+  await db.prepare(
+    "INSERT INTO verqivia_org_sessions(session_hash,user_id,organization_id,expires_at,created_at,last_seen_at,revoked_at) VALUES(?,?,?,?,?,?,NULL)"
+  ).bind(sessionHash, userId, organizationId, expiresAt, now, now).run();
+  return { access_token: token, token_type: "Bearer", expires_at: expiresAt, expires_in: ORG_SESSION_TTL_SECONDS };
+}
+async function writeOrgAudit(db, organizationId, actorUserId, action, targetId, details = {}) {
+  await db.prepare(
+    "INSERT INTO verqivia_org_audit(organization_id,actor_user_id,action,target_id,details_json,occurred_at) VALUES(?,?,?,?,?,?)"
+  ).bind(organizationId, actorUserId || null, action, targetId || null, canonicalJson(details), nowIso()).run();
+}
+async function organizationRegistrationStart(request, env, payload) {
+  const db = database(env);
+  const name = text(payload.organization_name, "organization_name", 180);
+  const domain = organizationDomain(payload.domain);
+  const email = normalizeEmail(payload.owner_email, domain);
+  const displayName = text(payload.owner_name, "owner_name", 120);
+  await orgRateLimit(request, env, "org-registration", domain, 5, 3600);
+  const now = nowIso();
+  const challenge = base64Url(randomBytes(32));
+  const recordName = "_verqivia-ownership." + domain;
+  const challengeValue = "verqivia-domain-verification=" + challenge;
+  const challengeHash = await hashHex(challengeValue);
+  const expires = plusSeconds(now, ORG_DOMAIN_CHALLENGE_SECONDS);
+  let row = await db.prepare("SELECT * FROM verqivia_organizations WHERE domain=?").bind(domain).first();
+  if (row && ["ACTIVE","SUSPENDED"].includes(row.state)) throw new ApiError(409, "ORGANIZATION_DOMAIN_ALREADY_REGISTERED", "This domain is already associated with a VERQIVIA organization. Ask an existing organization administrator to invite you.");
+  if (row && row.owner_email !== email) throw new ApiError(409, "ORGANIZATION_REGISTRATION_IN_PROGRESS", "A registration for this domain is already in progress. Use the original owner mailbox or contact VERQIVIA support.");
+  let organizationId;
+  if (row) {
+    organizationId = row.organization_id;
+    await db.prepare(
+      "UPDATE verqivia_organizations SET organization_name=?,domain_challenge_hash=?,domain_challenge_expires_at=?,updated_at=? WHERE organization_id=? AND state IN ('PENDING_DNS','PENDING_OWNER')"
+    ).bind(name, challengeHash, expires, now, organizationId).run();
+  } else {
+    organizationId = crypto.randomUUID();
+    await db.prepare(
+      "INSERT INTO verqivia_organizations(organization_id,organization_name,domain,owner_email,state,domain_challenge_hash,domain_challenge_expires_at,domain_verified_at,nothing_id,created_at,updated_at) VALUES(?,?,?,?, 'PENDING_DNS',?,?,NULL,NULL,?,?)"
+    ).bind(organizationId, name, domain, email, challengeHash, expires, now, now).run();
+  }
+  return {
+    status: "dns_challenge_required",
+    organization_id: organizationId,
+    domain,
+    record_name: recordName,
+    record_type: "TXT",
+    record_value: challengeValue,
+    expires_at: expires,
+    instructions: "Publish this exact TXT record at the stated DNS name. VERQIVIA will check DNS before sending an email code. This proves DNS control only, not legal ownership or authority."
+  };
+}
+async function organizationRegistrationVerifyDomain(request, env, payload) {
+  const db = database(env);
+  const organizationId = text(payload.organization_id, "organization_id", 64);
+  const organization = await db.prepare("SELECT * FROM verqivia_organizations WHERE organization_id=?").bind(organizationId).first();
+  if (!organization || !["PENDING_DNS","PENDING_OWNER"].includes(organization.state)) throw new ApiError(404, "ORGANIZATION_REGISTRATION_NOT_FOUND", "This organization registration is no longer available.");
+  await orgRateLimit(request, env, "org-domain-check", organization.domain, 12, 3600);
+  const recordName = "_verqivia-ownership." + organization.domain;
+  const expectedValue = "verqivia-domain-verification=";
+  let observedHash = null;
+  if (Date.parse(organization.domain_challenge_expires_at) > Date.now()) {
+    const answers = await resolveOrganizationTxt(recordName);
+    const match = answers.find((value) => value.startsWith(expectedValue));
+    if (match && safeEqual(await hashHex(match), String(organization.domain_challenge_hash))) {
+      observedHash = await hashHex(match);
+    }
+  }
+  if (!observedHash) throw new ApiError(409, "DNS_CHALLENGE_NOT_FOUND", "The exact VERQIVIA TXT challenge was not found or has expired. Check the record name/value, wait for DNS propagation, or request a fresh challenge.");
+  const now = nowIso();
+  if (organization.state === "PENDING_DNS") {
+    await db.prepare("UPDATE verqivia_organizations SET state='PENDING_OWNER',domain_verified_at=?,updated_at=? WHERE organization_id=? AND state='PENDING_DNS'")
+      .bind(now, now, organizationId).run();
+  }
+  const latest = await db.prepare(
+    "SELECT created_at FROM verqivia_org_auth_challenges WHERE organization_id=? AND purpose='OWNER_REGISTRATION' ORDER BY created_at DESC LIMIT 1"
+  ).bind(organizationId).first();
+  if (latest && Date.now() - Date.parse(latest.created_at) < 60_000) {
+    return { status: "domain_verified_code_recently_sent", organization_id: organizationId, email_hint: maskOrganizationEmail(organization.owner_email), message: "Domain control is verified. A code was recently sent; check the same-domain mailbox and spam folder." };
+  }
+  const codeChallenge = await makeOrgCodeChallenge(request, env, {
+    organizationId, email: organization.owner_email, purpose: "OWNER_REGISTRATION"
+  });
+  return {
+    status: "domain_verified_code_sent",
+    organization_id: organizationId,
+    challenge_id: codeChallenge.challenge_id,
+    email_hint: codeChallenge.email_hint,
+    expires_at: codeChallenge.expires_at,
+    notice: "The TXT challenge proves DNS control only. The email code proves access to this mailbox only. Neither alone establishes legal status or authority to represent the entity."
+  };
+}
+async function organizationRegistrationVerifyCode(request, env, payload) {
+  const db = database(env);
+  const challenge = await checkOrgCode(request, env, payload.challenge_id, payload.code, "OWNER_REGISTRATION");
+  const organizationId = text(payload.organization_id, "organization_id", 64);
+  if (challenge.organization_id !== organizationId) throw new ApiError(400, "ORGANIZATION_CODE_INVALID", "The code does not match this registration.");
+  const organization = await db.prepare("SELECT * FROM verqivia_organizations WHERE organization_id=?").bind(organizationId).first();
+  if (!organization || organization.state !== "PENDING_OWNER" || !organization.domain_verified_at) throw new ApiError(409, "ORGANIZATION_REGISTRATION_STATE_INVALID", "Complete the DNS domain-control step before verifying the owner email.");
+  const displayName = text(payload.owner_name || organization.organization_name, "owner_name", 120);
+  const now = nowIso();
+  const userId = crypto.randomUUID();
+  const generated = await createOrganizationIdentity(db, {
+    organization_name: organization.organization_name,
+    domain: organization.domain,
+    domain_observation_hash: String(organization.domain_challenge_hash)
+  }, displayName, now);
+  const sessionToken = base64Url(randomBytes(32));
+  const sessionHash = await hashHex(sessionToken);
+  const sessionExpires = plusSeconds(now, ORG_SESSION_TTL_SECONDS);
+  const otpHash = String(challenge.otp_hash);
+  const statements = [
+    db.prepare("UPDATE verqivia_org_auth_challenges SET used_at=? WHERE challenge_id=? AND used_at IS NULL AND attempts<5 AND expires_at>? AND otp_hash=?")
+      .bind(now, challenge.challenge_id, now, otpHash),
+    db.prepare("UPDATE verqivia_organizations SET state='ACTIVE',nothing_id=?,updated_at=? WHERE organization_id=? AND state='PENDING_OWNER' AND EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=?)")
+      .bind(generated.ids.identityId, now, organizationId, challenge.challenge_id, now),
+    db.prepare("INSERT INTO verqivia_identities(nothing_id,identity_json,record_metadata_json,profile_metadata_json,revision,created_at,updated_at) SELECT ?,?,?,?,1,?,? WHERE EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=?)")
+      .bind(generated.ids.identityId, generated.identityJson, generated.metadataJson, generated.profileMetadataJson, now, now, challenge.challenge_id, now),
+    db.prepare("INSERT INTO verqivia_evidence(evidence_id,record_json,created_at) SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=?)")
+      .bind(generated.ids.evidenceId, canonicalJson(generated.evidence), now, challenge.challenge_id, now),
+    db.prepare("INSERT OR IGNORE INTO verqivia_procedures(procedure_id,version,record_json,created_at) SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=?)")
+      .bind("NOTHING-DOMAIN-CONTROL-CHECK", "0.1", canonicalJson(domainProcedureRecord()), now, challenge.challenge_id, now),
+    db.prepare("INSERT INTO verqivia_verification_events(event_id,nothing_id,record_json,occurred_at,created_at) SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=?)")
+      .bind(generated.ids.eventId, generated.ids.identityId, canonicalJson(generated.eventRecord), now, now, challenge.challenge_id, now),
+    db.prepare("INSERT INTO verqivia_org_users(user_id,organization_id,email,display_name,role,status,created_at,updated_at) SELECT ?,?,?,?,'OWNER','ACTIVE',?,? WHERE EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=?)")
+      .bind(userId, organizationId, organization.owner_email, displayName, now, now, challenge.challenge_id, now),
+    db.prepare("INSERT INTO verqivia_identity_audit(nothing_id,revision,actor,action,identity_sha256,occurred_at) SELECT ?,1,?,'CREATED',?,? WHERE EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=?)")
+      .bind(generated.ids.identityId, "org_user:" + userId, await hashHex(generated.identityJson), now, challenge.challenge_id, now),
+    db.prepare("INSERT INTO verqivia_org_audit(organization_id,actor_user_id,action,target_id,details_json,occurred_at) SELECT ?,?,'ORGANIZATION_REGISTERED',?,?,? WHERE EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=?)")
+      .bind(organizationId, userId, generated.ids.identityId, canonicalJson({ domain_control: "verified", owner_email: maskOrganizationEmail(organization.owner_email) }), now, challenge.challenge_id, now),
+    db.prepare("INSERT INTO verqivia_org_sessions(session_hash,user_id,organization_id,expires_at,created_at,last_seen_at,revoked_at) SELECT ?,?,?,?,?,?,NULL WHERE EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=?)")
+      .bind(sessionHash, userId, organizationId, sessionExpires, now, now, challenge.challenge_id, now)
+  ];
+  const results = await db.batch(statements);
+  if (Number(results?.[0]?.meta?.changes || 0) !== 1 || Number(results?.[1]?.meta?.changes || 0) !== 1) {
+    throw new ApiError(409, "ORGANIZATION_REGISTRATION_ALREADY_COMPLETED", "This registration code has already been used or the organization is no longer awaiting its first owner.");
+  }
+  return {
+    status: "organization_created",
+    organization: { organization_id: organizationId, name: organization.organization_name, domain: organization.domain, identity_id: generated.ids.identityId, state: "ACTIVE" },
+    user: { user_id: userId, email: organization.owner_email, display_name: displayName, role: "OWNER" },
+    session: { access_token: sessionToken, token_type: "Bearer", expires_at: sessionExpires, expires_in: ORG_SESSION_TTL_SECONDS },
+    notice: "Your organization workspace is created. The record is organization-controlled; legal status and claims remain separately reviewable."
+  };
+}
+async function organizationLoginStart(request, env, payload) {
+  const db = database(env);
+  const email = normalizeEmail(payload.email);
+  await orgRateLimit(request, env, "org-login", email, 8, 3600);
+  const user = await db.prepare(
+    "SELECT u.user_id,u.organization_id,u.email FROM verqivia_org_users u JOIN verqivia_organizations o ON o.organization_id=u.organization_id WHERE u.email=? AND u.status='ACTIVE' AND o.state='ACTIVE'"
+  ).bind(email).first();
+  if (!user) return { status: "code_sent_if_account_exists", challenge_id: crypto.randomUUID(), message: "If an active organization account exists for this address, a code has been sent." };
+  const challenge = await makeOrgCodeChallenge(request, env, {
+    organizationId: user.organization_id, userId: user.user_id, email, purpose: "LOGIN"
+  });
+  return { status: "code_sent_if_account_exists", ...challenge, message: "If an active organization account exists for this address, a code has been sent." };
+}
+async function organizationLoginVerify(request, env, payload) {
+  const db = database(env);
+  const challenge = await checkOrgCode(request, env, payload.challenge_id, payload.code, "LOGIN");
+  if (!challenge.user_id || !challenge.organization_id) throw new ApiError(400, "ORGANIZATION_CODE_INVALID", "The code is invalid, expired or has already been used.");
+  const user = await db.prepare(
+    "SELECT u.user_id,u.organization_id,u.email,u.status,o.state AS organization_state FROM verqivia_org_users u JOIN verqivia_organizations o ON o.organization_id=u.organization_id WHERE u.user_id=?"
+  ).bind(challenge.user_id).first();
+  if (!user || user.status !== "ACTIVE" || user.organization_state !== "ACTIVE") throw new ApiError(403, "ORGANIZATION_ACCOUNT_INACTIVE", "This organization account is no longer active.");
+  const now = nowIso();
+  const sessionToken = base64Url(randomBytes(32));
+  const sessionHash = await hashHex(sessionToken);
+  const sessionExpires = plusSeconds(now, ORG_SESSION_TTL_SECONDS);
+  const results = await db.batch([
+    db.prepare("UPDATE verqivia_org_auth_challenges SET used_at=? WHERE challenge_id=? AND used_at IS NULL AND attempts<5 AND expires_at>?")
+      .bind(now, challenge.challenge_id, now),
+    db.prepare("INSERT INTO verqivia_org_sessions(session_hash,user_id,organization_id,expires_at,created_at,last_seen_at,revoked_at) SELECT ?,?,?,?,?,?,NULL WHERE EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=?)")
+      .bind(sessionHash, user.user_id, user.organization_id, sessionExpires, now, now, challenge.challenge_id, now),
+    db.prepare("INSERT INTO verqivia_org_audit(organization_id,actor_user_id,action,target_id,details_json,occurred_at) SELECT ?,?,'USER_LOGIN',?,'{}',? WHERE EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=?)")
+      .bind(user.organization_id, user.user_id, user.user_id, now, challenge.challenge_id, now)
+  ]);
+  if (Number(results?.[0]?.meta?.changes || 0) !== 1 || Number(results?.[1]?.meta?.changes || 0) !== 1) {
+    throw new ApiError(409, "ORGANIZATION_CODE_ALREADY_USED", "This sign-in code has already been used. Request a new code.");
+  }
+  const userView = await db.prepare("SELECT user_id,email,display_name,role FROM verqivia_org_users WHERE user_id=?").bind(user.user_id).first();
+  const organization = await db.prepare("SELECT organization_id,organization_name,domain,nothing_id FROM verqivia_organizations WHERE organization_id=?").bind(user.organization_id).first();
+  return {
+    status: "signed_in",
+    user: userView,
+    organization: { organization_id: organization.organization_id, name: organization.organization_name, domain: organization.domain, identity_id: organization.nothing_id },
+    session: { access_token: sessionToken, token_type: "Bearer", expires_at: sessionExpires, expires_in: ORG_SESSION_TTL_SECONDS }
+  };
+}
+async function organizationSessionRead(request, env) {
+  const session = await orgSession(request, env);
+  return {
+    user: { user_id: session.user_id, email: session.email, display_name: session.display_name, role: session.role },
+    organization: { organization_id: session.organization_id, name: session.organization_name, domain: session.domain, identity_id: session.nothing_id, state: session.organization_state },
+    session_expires_at: session.expires_at,
+    session_mode: "short_lived_bearer_memory_only"
+  };
+}
+async function organizationLogout(request, env) {
+  const session = await orgSession(request, env);
+  const db = database(env);
+  const now = nowIso();
+  await db.prepare("UPDATE verqivia_org_sessions SET revoked_at=? WHERE session_hash=? AND revoked_at IS NULL")
+    .bind(now, session.session_hash).run();
+  await writeOrgAudit(db, session.organization_id, session.user_id, "USER_LOGOUT", session.user_id);
+  return { status: "signed_out" };
+}
+async function organizationProfileRead(request, env) {
+  const session = await orgSession(request, env);
+  const result = await getIdentity(request, env, session.nothing_id);
+  return {
+    organization: { organization_id: session.organization_id, name: session.organization_name, domain: session.domain, identity_id: session.nothing_id },
+    revision: Number(result.data.revision || 1),
+    identity: result.data
+  };
+}
+async function organizationProfileUpdate(request, env, payload) {
+  const session = await orgSession(request, env);
+  requireOrgRole(session, ["OWNER","ADMIN","EDITOR"]);
+  const db = database(env);
+  const row = await readIdentityRow(db, session.nothing_id);
+  const identity = parseStoredJson(row.identity_json, "identity");
+  const revision = Number(row.revision);
+  if (!Number.isInteger(payload.expected_revision) || Number(payload.expected_revision) !== revision) {
+    throw new ApiError(409, "EXPECTED_REVISION_REQUIRED", "The profile changed since you loaded it. Reload the latest version before saving.");
+  }
+  const canEditOrganizationFields = ["OWNER","ADMIN"].includes(session.role);
+  let subject = identity.subject;
+  if (canEditOrganizationFields) {
+    const supplied = payload.subject && typeof payload.subject === "object" ? payload.subject : {};
+    const name = text(supplied.name ?? subject.name, "organization name", 180);
+    const websiteValue = supplied.website === undefined ? (subject.website || "") : String(supplied.website).trim();
+    let website = subject.website || "";
+    if (websiteValue) {
+      let parsed;
+      try { parsed = new URL(websiteValue); } catch { throw new ApiError(400, "INVALID_ORGANIZATION_WEBSITE", "The official website must be a valid HTTPS URL."); }
+      if (parsed.protocol !== "https:" || parsed.username || parsed.password || !parsed.hostname) throw new ApiError(400, "INVALID_ORGANIZATION_WEBSITE", "The official website must be a valid HTTPS URL.");
+      website = parsed.origin + parsed.pathname.replace(/\/+$/, "");
+    }
+    const description = supplied.description === undefined ? (subject.description || "") : text(supplied.description, "organization description", 1600, 0);
+    subject = { ...subject, name, website, description };
+  }
+  const oldDomainClaim = identity.claims.find((claim) => claim.status === "SOURCE-VERIFIED" && claim.source?.type === "dns_txt_challenge");
+  const currentSelfClaims = identity.claims.filter((claim) => claim.status === "SELF-CLAIMED");
+  const submittedClaims = payload.claims === undefined
+    ? currentSelfClaims.map((claim) => ({ claim_id: claim.claim_id, statement: claim.statement }))
+    : identityArray(payload.claims, "claims", 20);
+  const nextSelfClaims = [];
+  const seenClaimIds = new Set();
+  for (const supplied of submittedClaims) {
+    identityObject(supplied, "claim");
+    const statement = text(supplied.statement, "claim statement", 1200);
+    let claimId;
+    if (supplied.claim_id) {
+      claimId = identityId(supplied.claim_id, /^CLM-\d{6}$/, "claim.claim_id");
+      const existing = currentSelfClaims.find((claim) => claim.claim_id === claimId);
+      if (!existing) throw new ApiError(403, "CLAIM_NOT_EDITABLE", "You can only edit claims originally submitted by your organization. Verified claims are locked.");
+    } else {
+      const suffix = String(1 + (new DataView(randomBytes(4).buffer).getUint32(0, false) % 999999)).padStart(6, "0");
+      claimId = "CLM-" + suffix;
+      if (identity.claims.some((claim) => claim.claim_id === claimId)) throw new ApiError(409, "CLAIM_ID_COLLISION", "A claim identifier collision occurred. Retry the save.");
+    }
+    if (seenClaimIds.has(claimId)) throw new ApiError(400, "DUPLICATE_CLAIM_ID", "Claim identifiers must be unique.");
+    seenClaimIds.add(claimId);
+    nextSelfClaims.push({
+      claim_id: claimId,
+      statement,
+      status: "SELF-CLAIMED",
+      source: { type: "organization_self_attestation", reference: "VERQIVIA organization workspace" }
+    });
+  }
+  const nextClaims = [...(oldDomainClaim ? [oldDomainClaim] : []), ...nextSelfClaims];
+  if (!nextClaims.length) throw new ApiError(400, "IDENTITY_REQUIRES_DOMAIN_CLAIM", "The verified organization domain claim cannot be removed.");
+  const nextIdentity = { ...identity, subject, claims: nextClaims };
+  const nextRevision = revision + 1;
+  const identityJson = canonicalJson(nextIdentity);
+  const now = nowIso();
+  const updatedMetadata = parseStoredJson(row.record_metadata_json || "{}", "identity metadata");
+  if (canEditOrganizationFields) updatedMetadata.display_name = subject.name;
+  const metadataJson = canonicalJson(updatedMetadata);
+  const auditActor = "org_user:" + session.user_id;
+  const auditHash = await hashHex(identityJson);
+  const results = await db.batch([
+    db.prepare("UPDATE verqivia_identities SET identity_json=?,record_metadata_json=?,revision=?,updated_at=? WHERE nothing_id=? AND revision=?")
+      .bind(identityJson, metadataJson, nextRevision, now, session.nothing_id, revision),
+    db.prepare("INSERT INTO verqivia_identity_audit(nothing_id,revision,actor,action,identity_sha256,occurred_at) SELECT ?,?,?, 'UPDATED',?,? WHERE EXISTS (SELECT 1 FROM verqivia_identities WHERE nothing_id=? AND revision=?)")
+      .bind(session.nothing_id, nextRevision, auditActor, auditHash, now, session.nothing_id, nextRevision),
+    db.prepare("INSERT INTO verqivia_org_audit(organization_id,actor_user_id,action,target_id,details_json,occurred_at) SELECT ?,?,'IDENTITY_UPDATED',?,?,? WHERE EXISTS (SELECT 1 FROM verqivia_identities WHERE nothing_id=? AND revision=?)")
+      .bind(session.organization_id, session.user_id, session.nothing_id, canonicalJson({ revision: nextRevision, role: session.role }), now, session.nothing_id, nextRevision)
+  ]);
+  if (Number(results?.[0]?.meta?.changes || 0) !== 1) throw new ApiError(409, "IDENTITY_REVISION_CONFLICT", "The identity was updated by another user. Reload the latest version and try again.");
+  return { status: "identity_updated", nothing_id: session.nothing_id, revision: nextRevision, claims_count: nextClaims.length, notice: "New organization claims remain SELF-CLAIMED until separately reviewed. The DNS domain-control claim is locked." };
+}
+async function organizationUsersList(request, env) {
+  const session = await orgSession(request, env);
+  requireOrgRole(session, ["OWNER","ADMIN"]);
+  const rows = await database(env).prepare(
+    "SELECT user_id,email,display_name,role,status,created_at,updated_at FROM verqivia_org_users WHERE organization_id=? ORDER BY CASE role WHEN 'OWNER' THEN 0 WHEN 'ADMIN' THEN 1 WHEN 'EDITOR' THEN 2 ELSE 3 END,created_at"
+  ).bind(session.organization_id).all();
+  return { users: (rows.results || []).map((row) => ({ ...row, email_hint: maskOrganizationEmail(row.email) })) };
+}
+async function organizationInviteCreate(request, env, payload) {
+  const session = await orgSession(request, env);
+  requireOrgRole(session, ["OWNER","ADMIN"]);
+  const role = text(payload.role, "role", 16).toUpperCase();
+  if (!["ADMIN","EDITOR","REVIEWER"].includes(role)) throw new ApiError(400, "INVALID_ORGANIZATION_ROLE", "Invitations may create ADMIN, EDITOR or REVIEWER accounts only.");
+  if (session.role === "ADMIN" && role === "ADMIN") throw new ApiError(403, "ADMIN_CANNOT_PROMOTE_ADMIN", "Only the organization owner may invite another administrator.");
+  const email = normalizeEmail(payload.email, session.domain);
+  const db = database(env);
+  const existingUser = await db.prepare("SELECT user_id FROM verqivia_org_users WHERE organization_id=? AND email=? AND status='ACTIVE'").bind(session.organization_id, email).first();
+  if (existingUser) throw new ApiError(409, "ORGANIZATION_USER_EXISTS", "This email already has an active organization account.");
+  const existingInvite = await db.prepare("SELECT invitation_id FROM verqivia_org_invitations WHERE organization_id=? AND email=? AND status='PENDING' AND expires_at>?").bind(session.organization_id, email, nowIso()).first();
+  if (existingInvite) throw new ApiError(409, "ORGANIZATION_INVITATION_PENDING", "A pending invitation already exists for this email.");
+  await orgRateLimit(request, env, "org-invitation", session.user_id, 20, 86400);
+  const invitationId = crypto.randomUUID();
+  const token = base64Url(randomBytes(32));
+  const tokenHash = await hashHex(token);
+  const now = nowIso();
+  const expiresAt = plusDays(now, 3);
+  const origin = new URL(String(env.NOTHING_PUBLIC_SITE_ORIGIN || "https://verqivia.ir"));
+  const inviteUrl = origin.origin + "/organization.html#invite=" + invitationId + "&token=" + token;
+  const textBody = "You have been invited to the VERQIVIA organization workspace for " + session.organization_name + ".\n\nOpen this private invitation link: " + inviteUrl + "\n\nThe link expires in 3 days. You must verify access to this organization's email domain with a separate one-time code. The role offered is " + role + ".";
+  const htmlBody = "<p>You have been invited to the VERQIVIA organization workspace for <strong>" + htmlEscape(session.organization_name) + "</strong>.</p><p><a href=\"" + htmlEscape(inviteUrl) + "\">Open private invitation</a></p><p>The link expires in 3 days. You must verify access to this organization's email domain with a separate one-time code. Role: <strong>" + htmlEscape(role) + "</strong>.</p>";
+  await sendEmail(env, email, "Invitation to the VERQIVIA organization workspace", textBody, htmlBody);
+  await db.prepare(
+    "INSERT INTO verqivia_org_invitations(invitation_id,organization_id,email,role,token_hash,status,expires_at,invited_by,created_at,accepted_at) VALUES(?,?,?,?,?,'PENDING',?,?,?,NULL)"
+  ).bind(invitationId, session.organization_id, email, role, tokenHash, expiresAt, session.user_id, now).run();
+  await writeOrgAudit(db, session.organization_id, session.user_id, "USER_INVITED", invitationId, { email_hint: maskOrganizationEmail(email), role });
+  return { status: "invitation_sent", invitation_id: invitationId, email_hint: maskOrganizationEmail(email), role, expires_at: expiresAt };
+}
+async function getValidOrgInvitation(db, invitationId, token) {
+  const id = text(invitationId, "invitation_id", 64);
+  const rawToken = text(token, "invitation token", 128);
+  const tokenHash = await hashHex(rawToken);
+  const row = await db.prepare("SELECT i.*,o.domain,o.organization_name,o.state AS organization_state FROM verqivia_org_invitations i JOIN verqivia_organizations o ON o.organization_id=i.organization_id WHERE i.invitation_id=?").bind(id).first();
+  if (!row || row.status !== "PENDING" || row.organization_state !== "ACTIVE" || !safeEqual(String(row.token_hash), tokenHash)) {
+    throw new ApiError(404, "ORGANIZATION_INVITATION_INVALID", "This invitation is invalid, expired or no longer available.");
+  }
+  if (Date.parse(row.expires_at) <= Date.now()) throw new ApiError(410, "ORGANIZATION_INVITATION_EXPIRED", "This invitation has expired. Ask an organization administrator to send a new one.");
+  return row;
+}
+async function organizationInviteAcceptStart(request, env, payload) {
+  const db = database(env);
+  const invite = await getValidOrgInvitation(db, payload.invitation_id, payload.token);
+  const challenge = await makeOrgCodeChallenge(request, env, {
+    organizationId: invite.organization_id, invitationId: invite.invitation_id,
+    email: invite.email, purpose: "INVITE"
+  });
+  return { status: "invitation_code_sent", ...challenge, role: invite.role, organization_name: invite.organization_name };
+}
+async function organizationInviteAccept(request, env, payload) {
+  const db = database(env);
+  const invite = await getValidOrgInvitation(db, payload.invitation_id, payload.token);
+  const challenge = await checkOrgCode(request, env, payload.challenge_id, payload.code, "INVITE");
+  if (challenge.invitation_id !== invite.invitation_id || challenge.organization_id !== invite.organization_id || challenge.email !== invite.email) {
+    throw new ApiError(400, "ORGANIZATION_CODE_INVALID", "The code does not match this invitation.");
+  }
+  const existing = await db.prepare("SELECT user_id FROM verqivia_org_users WHERE organization_id=? AND email=?").bind(invite.organization_id, invite.email).first();
+  if (existing) throw new ApiError(409, "ORGANIZATION_USER_EXISTS", "This email already has an organization account.");
+  const userId = crypto.randomUUID();
+  const displayName = text(payload.display_name, "display_name", 120);
+  const now = nowIso();
+  const token = base64Url(randomBytes(32));
+  const sessionHash = await hashHex(token);
+  const sessionExpires = plusSeconds(now, ORG_SESSION_TTL_SECONDS);
+  const results = await db.batch([
+    db.prepare("UPDATE verqivia_org_auth_challenges SET used_at=? WHERE challenge_id=? AND used_at IS NULL AND attempts<5 AND expires_at>?")
+      .bind(now, challenge.challenge_id, now),
+    db.prepare("UPDATE verqivia_org_invitations SET status='ACCEPTED',accepted_at=? WHERE invitation_id=? AND status='PENDING' AND expires_at>? AND EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=?)")
+      .bind(now, invite.invitation_id, now, challenge.challenge_id, now),
+    db.prepare("INSERT INTO verqivia_org_users(user_id,organization_id,email,display_name,role,status,created_at,updated_at) SELECT ?,?,?,?,?, 'ACTIVE',?,? WHERE EXISTS (SELECT 1 FROM verqivia_org_invitations WHERE invitation_id=? AND status='ACCEPTED' AND accepted_at=?)")
+      .bind(userId, invite.organization_id, invite.email, displayName, invite.role, now, now, invite.invitation_id, now),
+    db.prepare("INSERT INTO verqivia_org_sessions(session_hash,user_id,organization_id,expires_at,created_at,last_seen_at,revoked_at) SELECT ?,?,?,?,?,?,NULL WHERE EXISTS (SELECT 1 FROM verqivia_org_users WHERE user_id=?)")
+      .bind(sessionHash, userId, invite.organization_id, sessionExpires, now, now, userId),
+    db.prepare("INSERT INTO verqivia_org_audit(organization_id,actor_user_id,action,target_id,details_json,occurred_at) SELECT ?,?,'INVITATION_ACCEPTED',?,?,? WHERE EXISTS (SELECT 1 FROM verqivia_org_users WHERE user_id=?)")
+      .bind(invite.organization_id, userId, invite.invitation_id, canonicalJson({ role: invite.role }), now, userId)
+  ]);
+  if (Number(results?.[0]?.meta?.changes || 0) !== 1 || Number(results?.[1]?.meta?.changes || 0) !== 1 || Number(results?.[2]?.meta?.changes || 0) !== 1) {
+    throw new ApiError(409, "ORGANIZATION_INVITATION_ALREADY_USED", "This invitation or verification code has already been used.");
+  }
+  return {
+    status: "invitation_accepted",
+    user: { user_id: userId, email: invite.email, display_name: displayName, role: invite.role },
+    organization: { organization_id: invite.organization_id, name: invite.organization_name, domain: invite.domain },
+    session: { access_token: token, token_type: "Bearer", expires_at: sessionExpires, expires_in: ORG_SESSION_TTL_SECONDS }
+  };
+}
+async function organizationUserRoleChange(request, env, payload) {
+  const session = await orgSession(request, env);
+  requireOrgRole(session, ["OWNER","ADMIN"]);
+  const targetUserId = text(payload.user_id, "user_id", 64);
+  const role = text(payload.role, "role", 16).toUpperCase();
+  if (!["ADMIN","EDITOR","REVIEWER"].includes(role)) throw new ApiError(400, "INVALID_ORGANIZATION_ROLE", "The requested role is not permitted.");
+  if (session.role === "ADMIN" && role === "ADMIN") throw new ApiError(403, "ADMIN_CANNOT_PROMOTE_ADMIN", "Only the organization owner may assign administrator role.");
+  const db = database(env);
+  const target = await db.prepare("SELECT user_id,role,status FROM verqivia_org_users WHERE organization_id=? AND user_id=?").bind(session.organization_id, targetUserId).first();
+  if (!target || target.status !== "ACTIVE") throw new ApiError(404, "ORGANIZATION_USER_NOT_FOUND", "The organization user was not found.");
+  if (target.role === "OWNER") throw new ApiError(403, "OWNER_ROLE_PROTECTED", "The owner role cannot be changed through this endpoint.");
+  await db.prepare("UPDATE verqivia_org_users SET role=?,updated_at=? WHERE organization_id=? AND user_id=? AND status='ACTIVE'")
+    .bind(role, nowIso(), session.organization_id, targetUserId).run();
+  await writeOrgAudit(db, session.organization_id, session.user_id, "USER_ROLE_CHANGED", targetUserId, { from: target.role, to: role });
+  return { status: "role_updated", user_id: targetUserId, role };
+}
+async function organizationUserRevoke(request, env, payload) {
+  const session = await orgSession(request, env);
+  requireOrgRole(session, ["OWNER","ADMIN"]);
+  const targetUserId = text(payload.user_id, "user_id", 64);
+  if (targetUserId === session.user_id) throw new ApiError(400, "CANNOT_REVOKE_SELF", "You cannot revoke your own active session. Sign out instead.");
+  const db = database(env);
+  const target = await db.prepare("SELECT user_id,role,status FROM verqivia_org_users WHERE organization_id=? AND user_id=?").bind(session.organization_id, targetUserId).first();
+  if (!target || target.status !== "ACTIVE") throw new ApiError(404, "ORGANIZATION_USER_NOT_FOUND", "The organization user was not found.");
+  if (target.role === "OWNER") throw new ApiError(403, "OWNER_ROLE_PROTECTED", "The organization owner cannot be revoked. Use a reviewed ownership-transfer process.");
+  if (session.role === "ADMIN" && target.role === "ADMIN") throw new ApiError(403, "ADMIN_CANNOT_REVOKE_ADMIN", "Only the organization owner may revoke another administrator.");
+  const now = nowIso();
+  await db.batch([
+    db.prepare("UPDATE verqivia_org_users SET status='REVOKED',updated_at=? WHERE organization_id=? AND user_id=? AND status='ACTIVE'")
+      .bind(now, session.organization_id, targetUserId),
+    db.prepare("UPDATE verqivia_org_sessions SET revoked_at=? WHERE organization_id=? AND user_id=? AND revoked_at IS NULL")
+      .bind(now, session.organization_id, targetUserId)
+  ]);
+  await writeOrgAudit(db, session.organization_id, session.user_id, "USER_REVOKED", targetUserId, { role: target.role });
+  return { status: "user_revoked", user_id: targetUserId };
+}
+async function organizationAuditRead(request, env) {
+  const session = await orgSession(request, env);
+  requireOrgRole(session, ["OWNER","ADMIN"]);
+  const result = await database(env).prepare(
+    "SELECT audit_id,actor_user_id,action,target_id,details_json,occurred_at FROM verqivia_org_audit WHERE organization_id=? ORDER BY audit_id DESC LIMIT 100"
+  ).bind(session.organization_id).all();
+  return { events: (result.results || []).map((row) => ({ ...row, details: parseStoredJson(row.details_json || "{}", "organization audit details") })) };
+}
+async function handleOrganizationApi(request, env, parts) {
+  if (parts[0] !== "v1" || parts[1] !== "organization") return null;
+  const path = parts.slice(2).join("/");
+  const method = request.method;
+  if (method === "POST") {
+    const payload = await readJson(request);
+    if (path === "registration/start") return { data: await organizationRegistrationStart(request, env, payload) };
+    if (path === "registration/verify-domain") return { data: await organizationRegistrationVerifyDomain(request, env, payload) };
+    if (path === "registration/verify-code") return { data: await organizationRegistrationVerifyCode(request, env, payload) };
+    if (path === "login/start") return { data: await organizationLoginStart(request, env, payload) };
+    if (path === "login/verify") return { data: await organizationLoginVerify(request, env, payload) };
+    if (path === "session/logout") return { data: await organizationLogout(request, env) };
+    if (path === "profile") return { data: await organizationProfileUpdate(request, env, payload) };
+    if (path === "invitations") return { data: await organizationInviteCreate(request, env, payload) };
+    if (path === "invitations/accept/start") return { data: await organizationInviteAcceptStart(request, env, payload) };
+    if (path === "invitations/accept") return { data: await organizationInviteAccept(request, env, payload) };
+    if (path === "users/role") return { data: await organizationUserRoleChange(request, env, payload) };
+    if (path === "users/revoke") return { data: await organizationUserRevoke(request, env, payload) };
+  }
+  if (method === "GET") {
+    if (path === "session") return { data: await organizationSessionRead(request, env) };
+    if (path === "profile") return { data: await organizationProfileRead(request, env) };
+    if (path === "users") return { data: await organizationUsersList(request, env) };
+    if (path === "audit") return { data: await organizationAuditRead(request, env) };
+  }
+  if (path.startsWith("registration/") || path.startsWith("login/") || path === "session" || path === "session/logout" || path === "profile" || path === "invitations" || path.startsWith("invitations/") || path === "users" || path.startsWith("users/") || path === "audit") {
+    throw new ApiError(405, "METHOD_NOT_ALLOWED", "This organization API route does not support the requested method.");
+  }
+  throw new ApiError(404, "ORGANIZATION_ROUTE_NOT_FOUND", "The requested organization workspace route was not found.");
+}
+
 export async function handleRequest(request, env) {
   let corsHeaders;
   try {
@@ -1067,6 +1789,7 @@ export async function handleRequest(request, env) {
       try {
         await database(env).prepare("SELECT 1 AS ok FROM verqivia_identities LIMIT 1").first();
         await database(env).prepare("SELECT 1 AS ok FROM company_confirmation_requests LIMIT 1").first();
+        await database(env).prepare("SELECT 1 AS ok FROM verqivia_organizations LIMIT 1").first();
         return jsonResponse({ status: "ready", database: true, identity_api: true }, 200, corsHeaders);
       } catch {
         return jsonResponse(errorPayload(503, "DATABASE_NOT_READY", "The required VERQIVIA D1 schema is not ready."), 503, corsHeaders);
@@ -1080,6 +1803,10 @@ export async function handleRequest(request, env) {
     const parts = path.split("/").filter(Boolean).map((part) => {
       try { return decodeURIComponent(part); } catch { identityProblem(400, "INVALID_PATH", "The request path contains invalid encoding."); }
     });
+    if (parts[0] === "v1" && parts[1] === "organization") {
+      const result = await handleOrganizationApi(request, env, parts);
+      return jsonResponse(result, 200, corsHeaders);
+    }
     if (request.method === "GET" && parts.length === 3 && parts[0] === "v1" && parts[1] === "identity") {
       return jsonResponse(await getIdentity(request, env, parts[2]), 200, corsHeaders);
     }
