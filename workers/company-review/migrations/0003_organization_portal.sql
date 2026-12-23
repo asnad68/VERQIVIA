@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS verqivia_organizations (
   domain_challenge_hash TEXT NOT NULL,
   domain_challenge_expires_at TEXT NOT NULL,
   domain_verified_at TEXT,
+  domain_observation_hash TEXT,
   nothing_id TEXT UNIQUE,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
