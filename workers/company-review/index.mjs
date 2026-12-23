@@ -1749,8 +1749,14 @@ async function organizationAuditRead(request, env) {
   ).bind(session.organization_id).all();
   return { events: (result.results || []).map((row) => ({ ...row, details: parseStoredJson(row.details_json || "{}", "organization audit details") })) };
 }
+function requireOrganizationSelfService(env) {
+  if (!["1","true","yes"].includes(String(env.NOTHING_ORG_SELF_SERVICE_ENABLED || "false").toLowerCase())) {
+    throw new ApiError(503, "ORGANIZATION_SELF_SERVICE_DISABLED", "Organization self-service registration is not enabled on this deployment.");
+  }
+}
 async function handleOrganizationApi(request, env, parts) {
   if (parts[0] !== "v1" || parts[1] !== "organization") return null;
+  requireOrganizationSelfService(env);
   const path = parts.slice(2).join("/");
   const method = request.method;
   if (method === "POST") {
