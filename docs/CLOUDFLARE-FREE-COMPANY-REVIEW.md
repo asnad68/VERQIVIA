@@ -15,7 +15,7 @@ Official references:
 
 Account administration must be performed by the project owner or an authorized adult operator. Credentials are never requested in ChatGPT and must not be committed to the repository.
 
-The GitHub Actions deployment expects the Cloudflare deployment secrets and private admin/code-hashing secrets to be stored in **Settings → Secrets and variables → Actions**. The optional `RESEND_API_KEY` is not present in the current deployment. Without it, email delivery is unavailable and the provider smoke test is skipped. Never use a placeholder or fake key, and never paste keys or passwords into chat, issues, pull requests, or source files.
+The GitHub Actions deployment expects the Cloudflare deployment secrets and private admin/code-hashing secrets to be stored in **Settings → Secrets and variables → Actions**. The optional `RESEND_API_KEY` was absent from the last recorded deployment. Without it, email delivery is unavailable and the provider smoke test is skipped. Never use a placeholder or fake key, and never paste keys or passwords into chat, issues, pull requests, or source files.
 
 The deployment workflow can create or reuse the D1 database, apply migrations, deploy the Worker, check readiness, and dispatch the GitHub Pages deployment. A successful readiness response means the Worker can reach D1; it does not prove email delivery or company-confirmation validity.
 
@@ -23,9 +23,15 @@ The workflow is designed not to create Render, Supabase, PostgreSQL, wallet, bil
 
 ## Email status and consent-first design
 
-Current status: the Worker and D1 have been deployed and the latest recorded deployment checks passed. The Resend provider smoke test was skipped because `RESEND_API_KEY` was not configured. **Real email delivery has not been tested, and company-review invitations must remain disabled.**
+The latest recorded Worker deployment succeeded and its Worker/D1 readiness, canonical-domain CORS, and authenticated-admin checks passed. The Resend provider smoke test was skipped because `RESEND_API_KEY` was not configured. **Real email delivery has not been tested, and company-review invitations must remain disabled.**
 
-The sender `onboarding@resend.dev` is only a test sender; it is not a valid sender for company outreach. A verified sender domain, provider configuration, and successful test to an authorized real mailbox would be prerequisites for permitted transactional messages. Any email-provider account with age restrictions must be operated by an eligible, authorized adult; do not bypass provider age or account rules.
+The repository configuration has now been aligned to the canonical website and verified sending subdomain:
+- Public site origin: `https://verqivia.ir`
+- Sender: `VERQIVIA <notifications@mail.verqivia.ir>`
+- Sender domain: `mail.verqivia.ir`
+- `NOTHING_COMPANY_REVIEW_ENABLED` remains `false`
+
+This is the committed configuration; the currently deployed Worker will not use these updated values until the deployment workflow runs again. The test recipient secret currently uses Resend's simulator address, `delivered@resend.dev`, which is **not a real inbox**. Before a real test, an authorized adult operator must configure a valid `RESEND_API_KEY`, change `NOTHING_EMAIL_TEST_RECIPIENT` to a real mailbox whose owner has agreed to receive the test, and run the deployment workflow. Never paste the API key into ChatGPT or commit it to source files.
 
 **Do not use this workflow for unsolicited cold B2B email.** Initial contact with an organization must use an appropriate channel and comply with the recipient's consent and the email provider's policies. The safer default is an organization-initiated flow: an organization representative visits VERQIVIA, requests a review, and explicitly asks to receive the relevant transactional email. Only send one-time access codes or status notifications that the recipient has requested or consented to receive. Do not enable invitations merely because DNS is verified.
 
