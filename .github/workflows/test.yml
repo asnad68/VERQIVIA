@@ -61,12 +61,12 @@ jobs:
           temp_dir="$(mktemp -d)"
           trap 'rm -rf "$temp_dir"' EXIT
           export VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE="$BACKUP_TEST_PASSPHRASE"
-          printf '%s\\n' 'VERQIVIA test-only backup payload' > "$temp_dir/plain.sql"
-          openssl enc -aes-256-cbc -salt -pbkdf2 -iter 600000 -md sha256 \\
-            -pass env:VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE \\
+          printf '%s\n' 'VERQIVIA test-only backup payload' > "$temp_dir/plain.sql"
+          openssl enc -aes-256-cbc -salt -pbkdf2 -iter 600000 -md sha256 \
+            -pass env:VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE \
             -in "$temp_dir/plain.sql" -out "$temp_dir/plain.sql.enc"
-          openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 \\
-            -pass env:VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE \\
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 \
+            -pass env:VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE \
             -in "$temp_dir/plain.sql.enc" -out "$temp_dir/restored.sql"
           cmp --silent "$temp_dir/plain.sql" "$temp_dir/restored.sql"
       - name: Validate deployment YAML syntax
