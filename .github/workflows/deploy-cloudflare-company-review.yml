@@ -8,6 +8,11 @@ on:
         required: false
         type: boolean
         default: false
+      run_otp_qa:
+        description: "Send a private synthetic OTP test link to the configured QA mailbox"
+        required: false
+        type: boolean
+        default: false
   push:
     branches: ["main"]
     paths:
@@ -244,6 +249,33 @@ jobs:
           else
             echo "::warning::The test email was not accepted by the provider. The API remains deployed, but do not use company outreach."
             echo "HTTP status: ${HTTP_CODE:-request-failed}"
+            exit 1
+          fi
+
+      - name: Start private synthetic OTP QA invitation
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_otp_qa == true && steps.credentials.outputs.resend_present == 'true' && steps.credentials.outputs.test_recipient_kind == 'configured_mailbox' }}
+        shell: bash
+        env:
+          ADMIN_TOKEN: ${{ secrets.NOTHING_COMPANY_REVIEW_ADMIN_TOKEN }}
+          API_ORIGIN: ${{ steps.worker_url.outputs.origin }}
+          RUN_EMAIL_TEST: ${{ inputs.run_email_test }}
+        run: |
+          set -euo pipefail
+          if [ "$RUN_EMAIL_TEST" = "true" ]; then
+            echo "::error::Choose either the generic email test or the private OTP QA test, not both in one run."
+            exit 1
+          fi
+          HTTP_CODE="$(curl --silent --show-error --output /tmp/verqivia-otp-qa.json --write-out '%{http_code}' \
+            -X POST -H "Authorization: Bearer $ADMIN_TOKEN" \
+            -H "Content-Type: application/json" -d '{}' \
+            "$API_ORIGIN/v1/admin/company-review/otp-test" || true)"
+          if [ "$HTTP_CODE" = "200" ] && jq -e '.data.status == "test_invitation_sent"' /tmp/verqivia-otp-qa.json > /dev/null; then
+            RECIPIENT_HINT="$(jq -r '.data.recipient_hint // "configured test mailbox"' /tmp/verqivia-otp-qa.json)"
+            echo "Private synthetic OTP QA link sent to configured mailbox ($RECIPIENT_HINT). The mailbox owner must open it and request the code."
+            echo "No company was contacted. Public company-review invitations remain disabled." >> "$GITHUB_STEP_SUMMARY"
+          else
+            ERROR_CODE="$(jq -r '.code // .error.code // "unknown"' /tmp/verqivia-otp-qa.json 2>/dev/null || echo unknown)"
+            echo "::error::Private synthetic OTP QA could not start (HTTP ${HTTP_CODE:-request-failed}; code $ERROR_CODE)."
             exit 1
           fi
 
