@@ -113,9 +113,6 @@ class OrganizationRegistrationD1 {
     for (const statement of statements) {
       const sql = statement.sql.replace(/\s+/g, " ").trim();
       const p = statement.params;
-      const challenge = [...this.challenges.values()].find((row) =>
-        row.challenge_id === p.includes("challenge_id") ? null : row.challenge_id
-      );
       const hasRedeemedChallenge = (id, usedAt, redemptionHash) => {
         const row = this.challenges.get(id);
         return !!row && row.used_at === usedAt && row.redeemed_by_session_hash === redemptionHash;
@@ -181,7 +178,7 @@ class OrganizationRegistrationD1 {
         continue;
       }
       if (sql.startsWith("INSERT INTO verqivia_org_audit")) {
-        const ok = hasRedeemedChallenge(p[6], p[7], p[8]);
+        const ok = hasRedeemedChallenge(p[5], p[6], p[7]);
         if (ok) this.organizationAudit.push({ organization_id: p[0], actor_user_id: p[1], action: "ORGANIZATION_REGISTERED", target_id: p[2], details_json: p[3], occurred_at: p[4] });
         results.push({ meta: { changes: ok ? 1 : 0 } });
         continue;
