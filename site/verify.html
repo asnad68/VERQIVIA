@@ -31,8 +31,8 @@
     <form id="search-form" class="verify-form compact">
       <label for="search-id">Company name or VERQIVIA ID</label>
       <div class="input-row">
-        <input id="search-id" name="id" value="SpaceX" list="record-suggestions"
-               autocomplete="off" spellcheck="false">
+        <input id="search-id" name="id" list="record-suggestions"
+               autocomplete="off" spellcheck="false" placeholder="Search a company or VERQIVIA ID">
         <button type="submit">Inspect</button>
       </div>
       <datalist id="record-suggestions">
@@ -42,7 +42,13 @@
       </datalist>
     </form>
 
-    <div id="loading" class="panel">Loading verification record…</div>
+    <section id="select-record" class="panel" role="status">
+      <strong>Choose a record to inspect.</strong>
+      <p>Enter a company name or VERQIVIA ID above, or open the SpaceX public-source research example. The SpaceX example is not issued or endorsed by SpaceX.</p>
+      <button id="view-spacex-example" type="button" class="secondary">View SpaceX public-source example</button>
+    </section>
+
+    <div id="loading" class="panel" hidden>Loading verification record…</div>
     <div id="not-found" class="panel error-panel" hidden role="alert">
       <strong id="not-found-title">Record not found in the current source.</strong>
       <p id="not-found-detail">Try SpaceX for the public-source research record or a VERQIVIA ID such as NTH-000001.</p>
