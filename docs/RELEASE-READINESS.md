@@ -2,16 +2,53 @@
 
 **Purpose:** one place to distinguish verified engineering work from capabilities that still need external infrastructure.
 
-## Deployment snapshot (last checked: 20 December 2026)
+## Deployment snapshot (last checked: 23 December 2026)
 
-- **Public website:** GitHub Pages deploy and its public demo/signature smoke check passed on the latest verified publish before the current UI hardening change.
-- **Company review code:** merged to `main` in commit `2d6182bd800666d6635bfb42d0f10172a3255543`; a later configuration-only change separates the company-review API origin from enrollment.
-- **Automated validation:** the company-review backend has passed Python unit tests, PostgreSQL integration tests (including a mocked provider email through invite → mailbox code → response → operator approval → public claim status), and three production Docker image builds.
-- **Live backend:** **not yet deployed** on `main`. The public API base remains intentionally empty there, and scheduled backend-health runs are skipped because no API origin is configured.
-- **Render:** the free Blueprint plan returned `need_payment_info` in the checked workspace. No service or database was created; repeated retries will not resolve this account-level blocker.
-- **Alternate company-review deployment:** the Cloudflare Worker + D1 implementation and manual deployment workflow were merged to `main` in commit `3ff35778a4ef2573b63d37105bc7fee85eb331b2`, and the deployment workflow was subsequently hardened to allow Worker/D1 provisioning before an email-provider key is available. No Cloudflare Worker or D1 database has been provisioned; this path is not yet live. It covers company-review endpoints only, not the broader enrollment or wallet APIs.
-- **Live email:** **not tested with an external provider**. No real Resend key or controlled test mailbox has been configured in the deployment.
-- **Organization outreach:** disabled by default; no SpaceX invitation has been sent.
+- **Public website:** the GitHub Pages deployment workflow run [#138](https://github.com/asnad68/VERQIVIA/actions/runs/51405756515) completed successfully. Its smoke-test job checks the published demo assets and cryptographic signature.
+- **Verify Web:** the public site contains a human-facing identity/claim viewer, a synthetic signed proof, and a public-source SpaceX research record. The SpaceX example is not an official company confirmation, partnership, or endorsement.
+- **Company-review API:** the Cloudflare Worker and D1 database are deployed at `https://verqivia-company-review.asnad-jajarm.workers.dev`. Deployment run [#16](https://github.com/asnad68/VERQIVIA/actions/runs/51405654689) passed Worker/D1 readiness, canonical-domain CORS, public status, and authenticated-admin checks. This Worker provides the company-review/status/mailbox-code/operator-review boundary only; it is not the general identity-enrollment API.
+- **Automated validation:** the exact current commit passed [VERQIVIA Tests run #1041](https://github.com/asnad68/VERQIVIA/actions/runs/51404377662). The test, PostgreSQL integration, and container-build jobs all completed successfully.
+- **Live email test:** the private synthetic QA run sent a review link, and the configured Gmail inbox also contained the separately requested OTP email. The mailbox owner located the message. The full browser submission of a fresh code and resulting `RESPONSE_RECEIVED_UNVERIFIED` state have **not** yet been confirmed. This is a private synthetic test, not a company invitation.
+- **Public organization invitations:** still disabled. `NOTHING_COMPANY_REVIEW_ENABLED=false`. No real company has been contacted by this workflow, and no public invitation flow has been opened.
+- **General identity/enrollment API:** **not live**. In `site/config.js`, `NOTHING_API_BASE` and `NOTHING_ENROLLMENT_API_BASE` remain blank. The separate Worker origin is configured only for company-review status and its review flow.
+- **Organization Portal:** remains in local-draft mode. `site/portal-config.js` intentionally has blank API/OIDC issuer/client/audience values. Organization identity control and wallet features remain disabled.
+- **Render:** the attempted free Blueprint previously returned `need_payment_info`; no Render service or database was created. Do not repeat this attempt or create a paid service without explicit cost approval.
+- **Hosting boundary:** no paid infrastructure was added for the current Cloudflare Worker/D1 company-review deployment. Free-tier limits apply; this is a controlled pilot component, not a high-availability production guarantee.
+
+## What is complete — and what is not
+
+The repository has a substantial **identity/verification core**: versioned identity and claim schemas, evidence and verification-event models, procedures, portable profiles, cryptographic proof generation/verification, a public Verify Web, API contracts, reference persistence adapters, and automated tests. The public demo proves the browser-side inspection path using synthetic data.
+
+The current live infrastructure is narrower than the full product:
+- **Live:** static public Verify Web and its demo; company-review Worker/D1 for public status and controlled review endpoints; private synthetic email link/code route.
+- **Not live:** the general identity/enrollment API, authenticated organization registration, live multi-tenant Portal, and a production organization self-service workflow.
+- **Not enabled by design:** public company invitations, wallet login, payments, and automatic outreach.
+
+A successful Worker deployment or a received mailbox code is not proof that the entire VERQIVIA identity platform is complete. Mailbox access proves access to that mailbox only; organization authority and each claim still need independent evidence and review.
+
+## Frozen first-release scope
+
+Keep the first externally demonstrable release focused on one workflow:
+
+1. **Identity:** a stable VERQIVIA identifier and canonical portable profile.
+2. **Claim:** a set of separately scoped statements, each with its own status.
+3. **Evidence:** traceable source, method, scope, timestamp and integrity reference for each claim.
+4. **Verification:** reproducible procedure and cryptographic proof validation; cryptographic validity must not be presented as proof that an external statement is true.
+5. **Lifecycle:** append-only verification events, expiry, supersession and revocation.
+6. **Presentation:** the same record is understandable in Verify Web and retrievable as machine-readable JSON.
+
+Payments, XRPL settlement, wallet sign-in, broad public registration, bulk company directories, automatic company outreach, and production PQC migration are outside this first-release scope. They must not delay the identity/claim/evidence lifecycle.
+
+## Remaining release gates
+
+1. **Choose and deploy the general identity API path.** The current Cloudflare Worker is only the company-review service. The existing Python API and PostgreSQL implementation are in the repository but are not connected to the public site. Render is blocked by its billing-information requirement; no paid substitute should be created without explicit approval.
+2. **Connect one authorized write path.** An organization or controlled pilot operator must be able to create/update a record and its claims without exposing secrets in browser code. Authentication and actor authorization must be verified server-side.
+3. **Connect Verify Web to canonical persisted data.** The public profile, claim statuses, evidence references, verification events and revocation/expiry state must resolve to the same underlying record for both humans and software.
+4. **Exercise the full lifecycle with synthetic data.** Create/update, verify, supersede, expire and revoke; prove that an unauthorized actor cannot change a record and that a failed verification never produces a green status.
+5. **Complete operational gates before real company data:** key custody/rotation, database backup and restore, monitoring, rate limits, privacy/legal review, and an independent security review.
+6. **Run one voluntary organization pilot.** Validate the representative's authority and the exact claims in scope before any public `COMPANY_CONFIRMED` state. No company should be contacted automatically.
+
+The next engineering work should address gates 1–4 in that order. Do not spend more time repeating provider-email smoke tests unless a concrete failure is observed or a pilot needs a fresh test.
 
 ## Release gates — keep these fail-closed
 
