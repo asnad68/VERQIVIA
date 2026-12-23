@@ -34,6 +34,7 @@ jobs:
           node --check tests/test_portal_draft.js
           node --check tests/test_portal_auth.js
           node --check site/assets/app.js
+          node --check site/organization.js
           node --check site/assets/company-confirmation.js
           node --check site/assets/company-review.js
           node --check site/assets/company-review-portal.js
@@ -43,6 +44,7 @@ jobs:
           node --test workers/company-review/index.test.mjs
           node --check scripts/seed-cloudflare-identity.mjs
           node --test tests/identity-api.test.mjs
+          node --test tests/organization-api.test.mjs
           node --test tests/company-review-otp.test.mjs
           node --test tests/company-review-otp-admin.test.mjs
           node --check site/assets/verification-state.js
