@@ -1,0 +1,83 @@
+name: Build VERQIVIA recovery backup
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/source-recovery-backup.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out full repository history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Build and verify recovery package
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          mkdir -p package/VERQIVIA-source
+
+          # Export the exact committed source tree, without embedding .git.
+          git archive --format=tar HEAD | tar -xf - -C package/VERQIVIA-source
+
+          # Exclude local environment files and private-key formats defensively.
+          find package/VERQIVIA-source -type f \
+            \( -name '.env' -o \( -name '.env.*' ! -name '.env.example' \) \
+            -o -name '*.pem' -o -name '*.p12' -o -name '*.pfx' \
+            -o -name '*.key' -o -name '*.keystore' \
+            -o -name 'id_rsa' -o -name 'id_ed25519' \
+            -o -name 'credentials.json' -o -name 'service-account.json' \) \
+            -delete
+
+          # A Git bundle preserves the commit history and refs available to this checkout.
+          git bundle create package/VERQIVIA-git-history.bundle --all
+          git bundle verify package/VERQIVIA-git-history.bundle
+
+          cp docs/RESTORE-GUIDE-FA.md package/RESTORE-GUIDE-FA.md
+          cp docs/RESTORE-GUIDE-FA.md package/VERQIVIA-source/docs/RESTORE-GUIDE-FA.md
+
+          {
+            echo "VERQIVIA source and Git history backup"
+            echo "UTC backup time: $(date -u +'%Y-%m-%d %H:%M:%S')"
+            echo "Repository: https://github.com/asnad68/VERQIVIA"
+            echo "Branch: main"
+            echo "Commit: $(git rev-parse HEAD)"
+            echo "Commit date: $(git show -s --format=%cI HEAD)"
+            echo "Files in source snapshot: $(find package/VERQIVIA-source -type f | wc -l | tr -d ' ')"
+            echo ""
+            echo "This archive excludes real .env files, credentials, API tokens and private keys."
+            echo "Live Cloudflare D1 data, DNS configuration and provider secrets are not included."
+          } > package/BACKUP-MANIFEST.txt
+
+          (
+            cd package
+            zip -qr ../VERQIVIA-complete-backup.zip \
+              VERQIVIA-source \
+              VERQIVIA-git-history.bundle \
+              RESTORE-GUIDE-FA.md \
+              BACKUP-MANIFEST.txt
+          )
+
+          unzip -t VERQIVIA-complete-backup.zip
+          sha256sum VERQIVIA-complete-backup.zip > VERQIVIA-complete-backup.zip.sha256
+          ls -lh VERQIVIA-complete-backup.zip VERQIVIA-complete-backup.zip.sha256
+
+      - name: Upload the backup artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: verqivia-complete-recovery-backup
+          path: |
+            VERQIVIA-complete-backup.zip
+            VERQIVIA-complete-backup.zip.sha256
+          if-no-files-found: error
+          retention-days: 7
