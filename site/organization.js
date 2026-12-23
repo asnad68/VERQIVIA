@@ -2,6 +2,7 @@
   "use strict";
 
   const API_BASE = String(window.NOTHING_API_BASE || "").replace(/\/+$/, "");
+  const ENABLED = window.NOTHING_ORGANIZATION_SELF_SERVICE_ENABLED === true;
   const byId = (id) => document.getElementById(id);
   let accessToken = null;
   let registrationId = null;
@@ -462,6 +463,14 @@
   }
 
   function wire() {
+    if (!API_BASE || !ENABLED) {
+      for (const id of ["org-start-button","org-check-dns","org-complete-registration","org-login-start","org-login-verify","org-invite-start","org-invite-accept"]) {
+        const control = byId(id);
+        if (control) control.disabled = true;
+      }
+      setStatus("org-registration-status", "Organization self-service is not enabled on this deployment.");
+      setStatus("org-login-status", "Organization sign-in is not enabled on this deployment.");
+    }
     byId("org-registration-form").addEventListener("submit", startRegistration);
     byId("org-check-dns").addEventListener("click", checkDomain);
     byId("org-complete-registration").addEventListener("click", completeRegistration);
