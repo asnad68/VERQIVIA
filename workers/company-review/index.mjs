@@ -1178,17 +1178,7 @@ async function makeOrgCodeChallenge(request, env, details) {
   ).run();
   return { challenge_id: challengeId, expires_at: expiresAt, email_hint: maskOrganizationEmail(details.email) };
 }
-async function verifyOrgCode(db, challengeId, code, purpose) {
-  const id = text(challengeId, "challenge_id", 64);
-  const normalizedCode = text(code, "one-time code", 8);
-  if (!/^\d{8}$/.test(normalizedCode)) throw new ApiError(400, "ORGANIZATION_CODE_INVALID", "Enter the eight-digit code sent to the registered email address.");
-  const row = await db.prepare("SELECT * FROM verqivia_org_auth_challenges WHERE challenge_id=? AND purpose=?").bind(id, purpose).first();
-  if (!row || row.used_at || Number(row.attempts || 0) >= 5) throw new ApiError(400, "ORGANIZATION_CODE_INVALID", "The code is invalid, expired or has already been used.");
-  if (Date.parse(row.expires_at) <= Date.now()) throw new ApiError(410, "ORGANIZATION_CODE_EXPIRED", "The code has expired. Request a new one.");
-  const pepper = String(arguments.length > 0 ? "" : "");
-  return row;
-}
-async function codeHashFor(env, challengeId, code) {
+async async function codeHashFor(env, challengeId, code) {
   const pepper = String(env.NOTHING_COMPANY_REVIEW_SECRET || "");
   return hashHex("verqivia-org-otp|" + challengeId + "|" + code + "|" + pepper);
 }
@@ -1393,7 +1383,7 @@ async function organizationRegistrationVerifyDomain(request, env, payload) {
       .bind(observedHash, now, organizationId).run();
   }
   const latest = await db.prepare(
-    "SELECT created_at FROM verqivia_org_auth_challenges WHERE organization_id=? AND purpose='OWNER_REGISTRATION' ORDER BY created_at DESC LIMIT 1"
+    "SELECT challenge_id,created_at,expires_at FROM verqivia_org_auth_challenges WHERE organization_id=? AND purpose='OWNER_REGISTRATION' ORDER BY created_at DESC LIMIT 1"
   ).bind(organizationId).first();
   if (latest && Date.now() - Date.parse(latest.created_at) < 60_000) {
     return { status: "domain_verified_code_recently_sent", organization_id: organizationId, challenge_id: latest.challenge_id, expires_at: latest.expires_at, email_hint: maskOrganizationEmail(organization.owner_email), message: "Domain control is verified. A code was recently sent; check the same-domain mailbox and spam folder." };
@@ -1449,9 +1439,16 @@ async function organizationRegistrationVerifyCode(request, env, payload) {
     db.prepare("INSERT INTO verqivia_org_audit(organization_id,actor_user_id,action,target_id,details_json,occurred_at) SELECT ?,?,'ORGANIZATION_REGISTERED',?,?,? WHERE EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=?)")
       .bind(organizationId, userId, generated.ids.identityId, canonicalJson({ domain_control: "verified", owner_email: maskOrganizationEmail(organization.owner_email) }), now, challenge.challenge_id, now),
     db.prepare("INSERT INTO verqivia_org_sessions(session_hash,user_id,organization_id,expires_at,created_at,last_seen_at,revoked_at) SELECT ?,?,?,?,?,?,NULL WHERE EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=?)")
-  
+      .bind(sessionHash, userId, organizationId, sessionExpires, now, now, challenge.challenge_id, now)
+  ];
   const results = await db.batch(statements);
-  if (Number(results?.[0]?.meta?.changes || 0) !== 1 || Number(results?.[1]?.meta?.changes || 0) !== 1) {
+  if (
+    Number(results?.[0]?.meta?.changes || 0) !== 1 ||
+    Number(results?.[1]?.meta?.changes || 0) !== 1 ||
+    Number(results?.[5]?.meta?.changes || 0) !== 1 ||
+    Number(results?.[6]?.meta?.changes || 0) !== 1 ||
+    Number(results?.[9]?.meta?.changes || 0) !== 1
+  ) {
     throw new ApiError(409, "ORGANIZATION_REGISTRATION_ALREADY_COMPLETED", "This registration code has already been used or the organization is no longer awaiting its first owner.");
   }
   return {
@@ -1462,6 +1459,7 @@ async function organizationRegistrationVerifyCode(request, env, payload) {
     notice: "Your organization workspace is created. The record is organization-controlled; legal status and claims remain separately reviewable."
   };
 }
+
 async function organizationLoginStart(request, env, payload) {
   const db = database(env);
   const email = normalizeEmail(payload.email);
