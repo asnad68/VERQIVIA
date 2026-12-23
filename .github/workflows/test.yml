@@ -41,6 +41,7 @@ jobs:
           node tests/test_company_confirmation_status.cjs
           node --check workers/company-review/index.mjs
           node --test workers/company-review/index.test.mjs
+          node --test tests/company-review-otp.test.mjs
           node --check site/assets/verification-state.js
           node --check tests/test_company_review.js
           node --check tests/test_verification_state.js
