@@ -1056,7 +1056,7 @@ async function createOrUpdateIdentityBundle(request, env, payload) {
   return { nothing_id: id, revision, action: identityAction, evidence_received: evidence.length, events_received: events.length, procedures_received: procedures.length, proofs_received: proofs.length, audit_events: Number(audit?.count || 0), persisted: true };
 }
 
-async function handleRequest(request, env) {
+export async function handleRequest(request, env) {
   let corsHeaders;
   try {
     corsHeaders = corsFor(request, env);
