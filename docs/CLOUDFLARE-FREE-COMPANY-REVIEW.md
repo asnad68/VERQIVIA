@@ -15,7 +15,9 @@ Official references:
 
 Account administration must be performed by the project owner or an authorized adult operator. Credentials are never requested in ChatGPT and must not be committed to the repository.
 
-The GitHub Actions deployment expects the Cloudflare deployment secrets and private admin/code-hashing secrets to be stored in **Settings → Secrets and variables → Actions**. The optional `RESEND_API_KEY` was absent from the last recorded deployment. Without it, email delivery is unavailable and the provider smoke test is skipped. Never use a placeholder or fake key, and never paste keys or passwords into chat, issues, pull requests, or source files.
+The GitHub Actions deployment expects the Cloudflare deployment secrets and private admin/code-hashing secrets to be stored in **Settings → Secrets and variables → Actions**. As of the successful 2026-12-23 deployment test, `RESEND_API_KEY` was configured and Resend accepted the provider test message. Never use a placeholder or fake key, and never paste keys or passwords into chat, issues, pull requests, or source files.
+
+The `NOTHING_EMAIL_TEST_RECIPIENT` value is stored as a GitHub Actions secret and is never printed. The project operator confirmed that the 2026-12-23 test message arrived in a real inbox. Future test messages still require a fresh manual inbox check.
 
 The deployment workflow can create or reuse the D1 database, apply migrations, deploy the Worker, check readiness, and dispatch the GitHub Pages deployment. A successful readiness response means the Worker can reach D1; it does not prove email delivery or company-confirmation validity.
 
@@ -23,7 +25,7 @@ The workflow is designed not to create Render, Supabase, PostgreSQL, wallet, bil
 
 ## Email status and consent-first design
 
-The latest recorded Worker deployment succeeded and its Worker/D1 readiness, canonical-domain CORS, and authenticated-admin checks passed. The Resend provider smoke test was skipped because `RESEND_API_KEY` was not configured. **Real email delivery has not been tested, and company-review invitations must remain disabled.**
+The 2026-12-23 Worker deployment succeeded. Worker/D1 readiness, canonical-domain CORS, authenticated-admin access, and the Resend provider smoke test all passed. Resend accepted the test request, and the project operator separately confirmed receipt in a real inbox. **This confirms the test message path; it does not verify every future delivery, and company-review invitations remain disabled.**
 
 The repository configuration has now been aligned to the canonical website and verified sending subdomain:
 - Public site origin: `https://verqivia.ir`
@@ -31,7 +33,9 @@ The repository configuration has now been aligned to the canonical website and v
 - Sender domain: `mail.verqivia.ir`
 - `NOTHING_COMPANY_REVIEW_ENABLED` remains `false`
 
-This is the committed configuration; the currently deployed Worker will not use these updated values until the deployment workflow runs again. The test recipient secret currently uses Resend's simulator address, `delivered@resend.dev`, which is **not a real inbox**. Before a real test, an authorized adult operator must configure a valid `RESEND_API_KEY`, change `NOTHING_EMAIL_TEST_RECIPIENT` to a real mailbox whose owner has agreed to receive the test, and run the deployment workflow. Never paste the API key into ChatGPT or commit it to source files.
+The currently deployed Worker uses this configuration. The test recipient is held only in the GitHub Actions secret `NOTHING_EMAIL_TEST_RECIPIENT`; its value must not be printed or committed. On 2026-12-23, the project operator confirmed that the provider test reached a real inbox. Keep the recipient set to a mailbox whose owner has agreed to receive tests. Never paste the API key into ChatGPT or commit it to source files.
+
+The deployment workflow's manual `workflow_dispatch` form includes a `run_email_test` option, defaulting to `false`. A routine push/deployment does not send another test email. Turn this option on only when a new test message is intended and the mailbox owner expects it.
 
 **Do not use this workflow for unsolicited cold B2B email.** Initial contact with an organization must use an appropriate channel and comply with the recipient's consent and the email provider's policies. The safer default is an organization-initiated flow: an organization representative visits VERQIVIA, requests a review, and explicitly asks to receive the relevant transactional email. Only send one-time access codes or status notifications that the recipient has requested or consented to receive. Do not enable invitations merely because DNS is verified.
 
