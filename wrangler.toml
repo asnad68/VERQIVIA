@@ -9,6 +9,7 @@ NOTHING_ALLOWED_ORIGIN = "https://verqivia.ir,https://www.verqivia.ir,https://as
 NOTHING_EMAIL_FROM = "VERQIVIA <notifications@mail.verqivia.ir>"
 NOTHING_COMPANY_REVIEW_SENDER_DOMAIN = "mail.verqivia.ir"
 NOTHING_COMPANY_REVIEW_ENABLED = "false"
+NOTHING_ORG_SELF_SERVICE_ENABLED = "true"
 
 [[d1_databases]]
 binding = "DB"
