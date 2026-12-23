@@ -59,3 +59,12 @@ With Node.js 22 or newer, run:
 ```sh
 npm run test:worker
 ```
+
+
+## Private synthetic OTP QA test
+
+A private admin-only endpoint is available at `POST /v1/admin/company-review/otp-test`. It requires the existing administrator bearer token and uses only the recipient stored in the server-side `NOTHING_EMAIL_TEST_RECIPIENT` secret. It does not accept a recipient address from the request body and does not depend on enabling public company-review invitations.
+
+The endpoint creates a clearly labelled synthetic QA request with a 30-minute expiry and emails a one-time review link to the configured test mailbox. The mailbox owner opens the link and explicitly requests the eight-digit OTP from the review page. For synthetic QA request IDs, the OTP route rejects every recipient except the exact configured test mailbox. The normal code expiry, send cooldown, attempt limit, single-use behaviour, and unverified-response state remain in force.
+
+Only one active synthetic QA invitation is permitted per configured mailbox. The endpoint never changes a request to `COMPANY_CONFIRMED`, and the QA record is not a real company record. The automated test mocks the email provider; it does not send a live message. A live test must be initiated deliberately by an authorized adult operator, and the test mailbox owner must expect the message.
