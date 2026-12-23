@@ -1178,7 +1178,7 @@ async function makeOrgCodeChallenge(request, env, details) {
   ).run();
   return { challenge_id: challengeId, expires_at: expiresAt, email_hint: maskOrganizationEmail(details.email) };
 }
-async async function codeHashFor(env, challengeId, code) {
+async function codeHashFor(env, challengeId, code) {
   const pepper = String(env.NOTHING_COMPANY_REVIEW_SECRET || "");
   return hashHex("verqivia-org-otp|" + challengeId + "|" + code + "|" + pepper);
 }
@@ -1420,26 +1420,26 @@ async function organizationRegistrationVerifyCode(request, env, payload) {
   const sessionExpires = plusSeconds(now, ORG_SESSION_TTL_SECONDS);
   const otpHash = String(challenge.otp_hash);
   const statements = [
-    db.prepare("UPDATE verqivia_org_auth_challenges SET used_at=? WHERE challenge_id=? AND used_at IS NULL AND attempts<5 AND expires_at>? AND otp_hash=?")
-      .bind(now, challenge.challenge_id, now, otpHash),
-    db.prepare("INSERT INTO verqivia_identities(nothing_id,identity_json,record_metadata_json,profile_metadata_json,revision,created_at,updated_at) SELECT ?,?,?,?,1,?,? WHERE EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=?)")
-      .bind(generated.ids.identityId, generated.identityJson, generated.metadataJson, generated.profileMetadataJson, now, now, challenge.challenge_id, now),
-    db.prepare("INSERT INTO verqivia_evidence(evidence_id,record_json,created_at) SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=?)")
-      .bind(generated.ids.evidenceId, canonicalJson(generated.evidence), now, challenge.challenge_id, now),
-    db.prepare("INSERT OR IGNORE INTO verqivia_procedures(procedure_id,version,record_json,created_at) SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=?)")
-      .bind("NOTHING-DOMAIN-CONTROL-CHECK", "0.1", canonicalJson(domainProcedureRecord()), now, challenge.challenge_id, now),
-    db.prepare("INSERT INTO verqivia_verification_events(event_id,nothing_id,record_json,occurred_at,created_at) SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=?)")
-      .bind(generated.ids.eventId, generated.ids.identityId, canonicalJson(generated.eventRecord), now, now, challenge.challenge_id, now),
-    db.prepare("UPDATE verqivia_organizations SET state='ACTIVE',nothing_id=?,updated_at=? WHERE organization_id=? AND state='PENDING_OWNER' AND EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=?)")
-      .bind(generated.ids.identityId, now, organizationId, challenge.challenge_id, now),
-    db.prepare("INSERT INTO verqivia_org_users(user_id,organization_id,email,display_name,role,status,created_at,updated_at) SELECT ?,?,?,?,'OWNER','ACTIVE',?,? WHERE EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=?)")
-      .bind(userId, organizationId, organization.owner_email, displayName, now, now, challenge.challenge_id, now),
-    db.prepare("INSERT INTO verqivia_identity_audit(nothing_id,revision,actor,action,identity_sha256,occurred_at) SELECT ?,1,?,'CREATED',?,? WHERE EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=?)")
-      .bind(generated.ids.identityId, "org_user:" + userId, await hashHex(generated.identityJson), now, challenge.challenge_id, now),
-    db.prepare("INSERT INTO verqivia_org_audit(organization_id,actor_user_id,action,target_id,details_json,occurred_at) SELECT ?,?,'ORGANIZATION_REGISTERED',?,?,? WHERE EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=?)")
-      .bind(organizationId, userId, generated.ids.identityId, canonicalJson({ domain_control: "verified", owner_email: maskOrganizationEmail(organization.owner_email) }), now, challenge.challenge_id, now),
-    db.prepare("INSERT INTO verqivia_org_sessions(session_hash,user_id,organization_id,expires_at,created_at,last_seen_at,revoked_at) SELECT ?,?,?,?,?,?,NULL WHERE EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=?)")
-      .bind(sessionHash, userId, organizationId, sessionExpires, now, now, challenge.challenge_id, now)
+    db.prepare("UPDATE verqivia_org_auth_challenges SET used_at=?,redeemed_by_session_hash=? WHERE challenge_id=? AND used_at IS NULL AND attempts<5 AND expires_at>? AND otp_hash=?")
+      .bind(now, sessionHash, challenge.challenge_id, now, otpHash),
+    db.prepare("INSERT INTO verqivia_identities(nothing_id,identity_json,record_metadata_json,profile_metadata_json,revision,created_at,updated_at) SELECT ?,?,?,?,1,?,? WHERE EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=? AND redeemed_by_session_hash=?)")
+      .bind(generated.ids.identityId, generated.identityJson, generated.metadataJson, generated.profileMetadataJson, now, now, challenge.challenge_id, now, sessionHash),
+    db.prepare("INSERT INTO verqivia_evidence(evidence_id,record_json,created_at) SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=? AND redeemed_by_session_hash=?)")
+      .bind(generated.ids.evidenceId, canonicalJson(generated.evidence), now, challenge.challenge_id, now, sessionHash),
+    db.prepare("INSERT OR IGNORE INTO verqivia_procedures(procedure_id,version,record_json,created_at) SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=? AND redeemed_by_session_hash=?)")
+      .bind("NOTHING-DOMAIN-CONTROL-CHECK", "0.1", canonicalJson(domainProcedureRecord()), now, challenge.challenge_id, now, sessionHash),
+    db.prepare("INSERT INTO verqivia_verification_events(event_id,nothing_id,record_json,occurred_at,created_at) SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=? AND redeemed_by_session_hash=?)")
+      .bind(generated.ids.eventId, generated.ids.identityId, canonicalJson(generated.eventRecord), now, now, challenge.challenge_id, now, sessionHash),
+    db.prepare("UPDATE verqivia_organizations SET state='ACTIVE',nothing_id=?,updated_at=? WHERE organization_id=? AND state='PENDING_OWNER' AND EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=? AND redeemed_by_session_hash=?)")
+      .bind(generated.ids.identityId, now, organizationId, challenge.challenge_id, now, sessionHash),
+    db.prepare("INSERT INTO verqivia_org_users(user_id,organization_id,email,display_name,role,status,created_at,updated_at) SELECT ?,?,?,?,'OWNER','ACTIVE',?,? WHERE EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=? AND redeemed_by_session_hash=?)")
+      .bind(userId, organizationId, organization.owner_email, displayName, now, now, challenge.challenge_id, now, sessionHash),
+    db.prepare("INSERT INTO verqivia_identity_audit(nothing_id,revision,actor,action,identity_sha256,occurred_at) SELECT ?,1,?,'CREATED',?,? WHERE EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=? AND redeemed_by_session_hash=?)")
+      .bind(generated.ids.identityId, "org_user:" + userId, await hashHex(generated.identityJson), now, challenge.challenge_id, now, sessionHash),
+    db.prepare("INSERT INTO verqivia_org_audit(organization_id,actor_user_id,action,target_id,details_json,occurred_at) SELECT ?,?,'ORGANIZATION_REGISTERED',?,?,? WHERE EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=? AND redeemed_by_session_hash=?)")
+      .bind(organizationId, userId, generated.ids.identityId, canonicalJson({ domain_control: "verified", owner_email: maskOrganizationEmail(organization.owner_email) }), now, challenge.challenge_id, now, sessionHash),
+    db.prepare("INSERT INTO verqivia_org_sessions(session_hash,user_id,organization_id,expires_at,created_at,last_seen_at,revoked_at) SELECT ?,?,?,?,?,?,NULL WHERE EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=? AND redeemed_by_session_hash=?)")
+      .bind(sessionHash, userId, organizationId, sessionExpires, now, now, challenge.challenge_id, now, sessionHash)
   ];
   const results = await db.batch(statements);
   if (
@@ -1486,12 +1486,12 @@ async function organizationLoginVerify(request, env, payload) {
   const sessionHash = await hashHex(sessionToken);
   const sessionExpires = plusSeconds(now, ORG_SESSION_TTL_SECONDS);
   const results = await db.batch([
-    db.prepare("UPDATE verqivia_org_auth_challenges SET used_at=? WHERE challenge_id=? AND used_at IS NULL AND attempts<5 AND expires_at>?")
-      .bind(now, challenge.challenge_id, now),
-    db.prepare("INSERT INTO verqivia_org_sessions(session_hash,user_id,organization_id,expires_at,created_at,last_seen_at,revoked_at) SELECT ?,?,?,?,?,?,NULL WHERE EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=?)")
-      .bind(sessionHash, user.user_id, user.organization_id, sessionExpires, now, now, challenge.challenge_id, now),
-    db.prepare("INSERT INTO verqivia_org_audit(organization_id,actor_user_id,action,target_id,details_json,occurred_at) SELECT ?,?,'USER_LOGIN',?,'{}',? WHERE EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=?)")
-      .bind(user.organization_id, user.user_id, user.user_id, now, challenge.challenge_id, now)
+    db.prepare("UPDATE verqivia_org_auth_challenges SET used_at=?,redeemed_by_session_hash=? WHERE challenge_id=? AND used_at IS NULL AND attempts<5 AND expires_at>?")
+      .bind(now, sessionHash, challenge.challenge_id, now),
+    db.prepare("INSERT INTO verqivia_org_sessions(session_hash,user_id,organization_id,expires_at,created_at,last_seen_at,revoked_at) SELECT ?,?,?,?,?,?,NULL WHERE EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=? AND redeemed_by_session_hash=?)")
+      .bind(sessionHash, user.user_id, user.organization_id, sessionExpires, now, now, challenge.challenge_id, now, sessionHash),
+    db.prepare("INSERT INTO verqivia_org_audit(organization_id,actor_user_id,action,target_id,details_json,occurred_at) SELECT ?,?,'USER_LOGIN',?,'{}',? WHERE EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=? AND redeemed_by_session_hash=?)")
+      .bind(user.organization_id, user.user_id, user.user_id, now, challenge.challenge_id, now, sessionHash)
   ]);
   if (Number(results?.[0]?.meta?.changes || 0) !== 1 || Number(results?.[1]?.meta?.changes || 0) !== 1) {
     throw new ApiError(409, "ORGANIZATION_CODE_ALREADY_USED", "This sign-in code has already been used. Request a new code.");
@@ -1603,10 +1603,10 @@ async function organizationProfileUpdate(request, env, payload) {
   const results = await db.batch([
     db.prepare("UPDATE verqivia_identities SET identity_json=?,record_metadata_json=?,revision=?,updated_at=? WHERE nothing_id=? AND revision=?")
       .bind(identityJson, metadataJson, nextRevision, now, session.nothing_id, revision),
-    db.prepare("INSERT INTO verqivia_identity_audit(nothing_id,revision,actor,action,identity_sha256,occurred_at) SELECT ?,?,?, 'UPDATED',?,? WHERE EXISTS (SELECT 1 FROM verqivia_identities WHERE nothing_id=? AND revision=?)")
-      .bind(session.nothing_id, nextRevision, auditActor, auditHash, now, session.nothing_id, nextRevision),
-    db.prepare("INSERT INTO verqivia_org_audit(organization_id,actor_user_id,action,target_id,details_json,occurred_at) SELECT ?,?,'IDENTITY_UPDATED',?,?,? WHERE EXISTS (SELECT 1 FROM verqivia_identities WHERE nothing_id=? AND revision=?)")
-      .bind(session.organization_id, session.user_id, session.nothing_id, canonicalJson({ revision: nextRevision, role: session.role }), now, session.nothing_id, nextRevision)
+    db.prepare("INSERT INTO verqivia_identity_audit(nothing_id,revision,actor,action,identity_sha256,occurred_at) SELECT ?,?,?, 'UPDATED',?,? WHERE EXISTS (SELECT 1 FROM verqivia_identities WHERE nothing_id=? AND revision=? AND identity_json=?)")
+      .bind(session.nothing_id, nextRevision, auditActor, auditHash, now, session.nothing_id, nextRevision, identityJson),
+    db.prepare("INSERT INTO verqivia_org_audit(organization_id,actor_user_id,action,target_id,details_json,occurred_at) SELECT ?,?,'IDENTITY_UPDATED',?,?,? WHERE EXISTS (SELECT 1 FROM verqivia_identities WHERE nothing_id=? AND revision=? AND identity_json=?)")
+      .bind(session.organization_id, session.user_id, session.nothing_id, canonicalJson({ revision: nextRevision, role: session.role }), now, session.nothing_id, nextRevision, identityJson)
   ]);
   if (Number(results?.[0]?.meta?.changes || 0) !== 1) throw new ApiError(409, "IDENTITY_REVISION_CONFLICT", "The identity was updated by another user. Reload the latest version and try again.");
   return { status: "identity_updated", nothing_id: session.nothing_id, revision: nextRevision, claims_count: nextClaims.length, notice: "New organization claims remain SELF-CLAIMED until separately reviewed. The DNS domain-control claim is locked." };
@@ -1684,10 +1684,10 @@ async function organizationInviteAccept(request, env, payload) {
   const sessionHash = await hashHex(token);
   const sessionExpires = plusSeconds(now, ORG_SESSION_TTL_SECONDS);
   const results = await db.batch([
-    db.prepare("UPDATE verqivia_org_auth_challenges SET used_at=? WHERE challenge_id=? AND used_at IS NULL AND attempts<5 AND expires_at>?")
-      .bind(now, challenge.challenge_id, now),
-    db.prepare("UPDATE verqivia_org_invitations SET status='ACCEPTED',accepted_at=? WHERE invitation_id=? AND status='PENDING' AND expires_at>? AND EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=?)")
-      .bind(now, invite.invitation_id, now, challenge.challenge_id, now),
+    db.prepare("UPDATE verqivia_org_auth_challenges SET used_at=?,redeemed_by_session_hash=? WHERE challenge_id=? AND used_at IS NULL AND attempts<5 AND expires_at>?")
+      .bind(now, sessionHash, challenge.challenge_id, now),
+    db.prepare("UPDATE verqivia_org_invitations SET status='ACCEPTED',accepted_at=? WHERE invitation_id=? AND status='PENDING' AND expires_at>? AND EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=? AND redeemed_by_session_hash=?)")
+      .bind(now, invite.invitation_id, now, challenge.challenge_id, now, sessionHash),
     db.prepare("INSERT INTO verqivia_org_users(user_id,organization_id,email,display_name,role,status,created_at,updated_at) SELECT ?,?,?,?,?, 'ACTIVE',?,? WHERE EXISTS (SELECT 1 FROM verqivia_org_invitations WHERE invitation_id=? AND status='ACCEPTED' AND accepted_at=?)")
       .bind(userId, invite.organization_id, invite.email, displayName, invite.role, now, now, invite.invitation_id, now),
     db.prepare("INSERT INTO verqivia_org_sessions(session_hash,user_id,organization_id,expires_at,created_at,last_seen_at,revoked_at) SELECT ?,?,?,?,?,?,NULL WHERE EXISTS (SELECT 1 FROM verqivia_org_users WHERE user_id=?)")
@@ -1799,7 +1799,7 @@ export async function handleRequest(request, env) {
         await database(env).prepare("SELECT 1 AS ok FROM company_confirmation_requests LIMIT 1").first();
         await database(env).prepare("SELECT 1 AS ok FROM verqivia_organizations LIMIT 1").first();
         await database(env).prepare("SELECT 1 AS ok FROM verqivia_org_sessions LIMIT 1").first();
-        return jsonResponse({ status: "ready", database: true, identity_api: true }, 200, corsHeaders);
+        return jsonResponse({ status: "ready", database: true, identity_api: true, organization_api: true }, 200, corsHeaders);
       } catch {
         return jsonResponse(errorPayload(503, "DATABASE_NOT_READY", "The required VERQIVIA D1 schema is not ready."), 503, corsHeaders);
       }
