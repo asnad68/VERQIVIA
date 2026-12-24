@@ -42,6 +42,12 @@ Workflow استقرار فعلی به نام‌های زیر ارجاع می‌�
 
 - `VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE`
 
+برای پشتیبان تنظیمات Cloudflare نیز یک توکن فقط‌خواندنی جداگانه لازم است:
+
+- `CLOUDFLARE_BACKUP_API_TOKEN`
+
+این توکن جداگانه است و نباید جایگزین `CLOUDFLARE_API_TOKEN` شود؛ توکن اصلی ممکن است برای استقرار Worker و پشتیبان D1 لازم باشد.
+
 مقادیر هیچ‌یک از این Secretها در ZIP، Manifest یا مخزن ثبت نمی‌شوند. مالک حساب باید آن‌ها را در Password Manager نگهداری کند و در صورت بازیابی مستقیم در GitHub Actions و Cloudflare وارد کند.
 
 ## ۴) Secretهای Worker
