@@ -8,8 +8,10 @@ on:
     paths:
       - ".github/workflows/source-recovery-backup.yml"
       - ".github/workflows/d1-encrypted-backup.yml"
+      - ".github/workflows/cloudflare-config-encrypted-backup.yml"
       - ".github/workflows/test.yml"
       - "docs/D1-BACKUP-RESTORE-FA.md"
+      - "docs/CLOUDFLARE-CONFIG-BACKUP-FA.md"
       - "docs/SERVICE-RECOVERY-INVENTORY-FA.md"
       - "docs/RESTORE-GUIDE-FA.md"
 
