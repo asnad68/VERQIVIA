@@ -1,0 +1,96 @@
+name: Build encrypted VERQIVIA Cloudflare configuration backup
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verqivia-cloudflare-config-backup
+  cancel-in-progress: false
+
+jobs:
+  export-and-encrypt:
+    name: Export non-secret Cloudflare recovery configuration
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE }}
+    steps:
+      - name: Validate required secrets without displaying values
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Missing CLOUDFLARE_API_TOKEN repository secret."; exit 1; }
+          test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "::error::Missing CLOUDFLARE_ACCOUNT_ID repository secret."; exit 1; }
+          test -n "$VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE" || { echo "::error::Missing VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE repository secret."; exit 1; }
+          test "${#VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE}" -ge 32 || { echo "::error::Backup passphrase must be at least 32 characters."; exit 1; }
+          echo "Required secret names are present; values were not printed."
+
+      - name: Export and sanitize Cloudflare zone, DNS, Worker settings, and routes
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p backup-output /tmp/verqivia-cloudflare
+          trap 'rm -rf /tmp/verqivia-cloudflare' EXIT
+          API_ROOT="https://api.cloudflare.com/client/v4"
+          AUTH_HEADER="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+          TMP="/tmp/verqivia-cloudflare"
+          api_get() {
+            local url="$1" out="$2" label="$3" http
+            http="$(curl --silent --show-error -o "$out" -w '%{http_code}' -H "$AUTH_HEADER" "$url")"
+            if [[ "$http" != "200" ]] || ! jq -e '.success == true' "$out" >/dev/null 2>&1; then
+              echo "::error::Could not read $label (HTTP $http). The existing Cloudflare token may need read-only permissions for Zone, DNS, Workers Scripts, and Workers Routes. No artifact was uploaded."
+              exit 1
+            fi
+          }
+
+          api_get "$API_ROOT/zones?name=verqivia.ir&per_page=50" "$TMP/zones.json" "the verqivia.ir zone"
+          ZONE_ID="$(jq -r '[.result[]? | select(.name == "verqivia.ir") | .id][0] // empty' "$TMP/zones.json")"
+          test -n "$ZONE_ID" || { echo "::error::Zone verqivia.ir was not found in this Cloudflare account."; exit 1; }
+
+          api_get "$API_ROOT/zones/$ZONE_ID" "$TMP/zone.json" "zone details"
+          api_get "$API_ROOT/zones/$ZONE_ID/dns_records?per_page=5000&page=1" "$TMP/dns.json" "DNS records"
+          api_get "$API_ROOT/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/verqivia-company-review/settings" "$TMP/worker-settings.json" "Worker settings"
+          api_get "$API_ROOT/zones/$ZONE_ID/workers/routes" "$TMP/worker-routes.json" "Worker routes"
+
+          # Export only operational metadata. Binding values and environment variable values
+          # are deliberately omitted; secret_text/secret_key values are never exported.
+          jq -n             --arg captured_at "$(date -u +'%Y-%m-%dT%H:%M:%SZ')"             --arg worker_name "verqivia-company-review"             --argjson zone "$(jq '.result[0] | {id,name,status,paused,plan:(.plan // null),type:(.type // null)}' "$TMP/zone.json")"             --argjson dns "$(jq '[.result[]? | {type,name,content,proxied,ttl,priority,comment,tags}]' "$TMP/dns.json")"             --argjson worker "$(jq '.result | del(.bindings,.vars,.secrets) + {binding_inventory: [(.bindings // [])[] | {name,type}], variable_names: ((.vars // {}) | keys)}' "$TMP/worker-settings.json")"             --argjson routes "$(jq '[.result[]? | {id,pattern,script,zone_id,created_on,modified_on}]' "$TMP/worker-routes.json")"             '{format:"VERQIVIA-Cloudflare-Recovery-Config-v1",captured_at:$captured_at,zone:$zone,dns_records:$dns,worker_name:$worker_name,worker_settings:$worker,worker_routes:$routes,security_note:"No API token, Worker secret value, environment variable value, or signing key is included."}'             > "$TMP/config.json"
+
+          test -s "$TMP/config.json"
+          jq -e '.format == "VERQIVIA-Cloudflare-Recovery-Config-v1" and (.dns_records | type == "array") and (.worker_routes | type == "array")' "$TMP/config.json" >/dev/null
+
+          openssl enc -aes-256-cbc -salt -pbkdf2 -iter 600000 -md sha256             -pass env:VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE             -in "$TMP/config.json" -out backup-output/VERQIVIA-Cloudflare-config.json.enc
+
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256             -pass env:VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE             -in backup-output/VERQIVIA-Cloudflare-config.json.enc -out "$TMP/config-restored.json"
+          cmp --silent "$TMP/config.json" "$TMP/config-restored.json" || { echo "::error::Encrypted configuration failed integrity verification."; exit 1; }
+
+          sha256sum backup-output/VERQIVIA-Cloudflare-config.json.enc | awk '{print $1 "  VERQIVIA-Cloudflare-config.json.enc"}' > backup-output/VERQIVIA-Cloudflare-config.json.enc.sha256
+          {
+            echo "VERQIVIA encrypted Cloudflare configuration backup"
+            echo "UTC created: $(date -u +'%Y-%m-%d %H:%M:%S')"
+            echo "Zone: verqivia.ir"
+            echo "Worker: verqivia-company-review"
+            echo "Contents: sanitized zone metadata, DNS records, Worker settings metadata and Worker routes"
+            echo "Encryption: OpenSSL AES-256-CBC with PBKDF2-HMAC-SHA256 (600000 iterations)"
+            echo "Integrity: SHA-256 checksum and decrypt/compare verification passed"
+            echo "Excluded: API tokens, Worker secret values, environment variable values, private keys"
+            echo "Required decryption secret name: VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE"
+            echo "This is not a Resend dashboard export; check Resend domain status separately."
+          } > backup-output/BACKUP-MANIFEST.txt
+          rm -f "$TMP/config.json" "$TMP/config-restored.json"
+          echo "Encrypted Cloudflare configuration export verified."
+          ls -lh backup-output/*
+
+      - name: Upload encrypted configuration backup
+        uses: actions/upload-artifact@v4
+        with:
+          name: VERQIVIA-Cloudflare-config-encrypted-backup
+          path: backup-output/*
+          if-no-files-found: error
+          retention-days: 90
