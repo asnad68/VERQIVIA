@@ -8,6 +8,7 @@ class OrgD1 {
     this.rateLimits = new Map();
     this.users = [];
     this.sentMessages = [];
+    this.cleanupPasses = 0;
   }
 
   prepare(sql) {
@@ -36,6 +37,13 @@ class OrgD1 {
       async run() {
         const statement = sql.replace(/\s+/g, " ").trim();
         const p = this.params;
+        if (statement.startsWith("INSERT INTO verqivia_org_rate_limits") &&
+            statement.includes("window_started_at=excluded.window_started_at")) {
+          const old = db.rateLimits.get(p[0]);
+          if (old && old.window_started_at > p[2]) return { meta: { changes: 0 } };
+          db.rateLimits.set(p[0], { window_started_at: p[1], request_count: 0 });
+          return { meta: { changes: 1 } };
+        }
         if (statement.startsWith("INSERT INTO verqivia_org_rate_limits")) {
           const old = db.rateLimits.get(p[0]);
           const reset = old && old.window_started_at <= p[2];
@@ -61,6 +69,7 @@ class OrgD1 {
           return { meta: { changes: row ? 1 : 0 } };
         }
         if (statement.startsWith("UPDATE verqivia_org_rate_limits")) return { meta: { changes: 1 } };
+        if (statement.startsWith("DELETE FROM verqivia_org_auth_challenges")) { db.cleanupPasses += 1; return { meta: { changes: 0 } }; }
         if (statement.startsWith("DELETE FROM verqivia_org_")) return { meta: { changes: 0 } };
         if (statement.startsWith("DELETE FROM verqivia_organizations")) return { meta: { changes: 0 } };
         if (statement.startsWith("UPDATE verqivia_org_invitations SET status='EXPIRED'")) return { meta: { changes: 0 } };
@@ -99,6 +108,7 @@ test("organization public write routes enforce a per-IP global limit across call
   assert.equal(lastResponse.status, 429);
   assert.equal((await lastResponse.json()).code, "ORGANIZATION_RATE_LIMITED");
   assert.equal(DB.organizations.size, 60);
+  assert.equal(DB.cleanupPasses, 1, "cleanup work should be claimed once during the six-hour window");
 });
 
 test("organization registration rejects public mailbox provider domains", async () => {
