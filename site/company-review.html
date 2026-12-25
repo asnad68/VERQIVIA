@@ -2,9 +2,11 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="referrer" content="no-referrer">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://verqivia-company-review.asnad-jajarm.workers.dev; frame-src 'none'; form-action 'self'; worker-src 'self'; manifest-src 'self'; upgrade-insecure-requests">
   <meta name="description" content="Secure, claim-by-claim organization review for VERQIVIA records.">
+  <meta name="robots" content="noindex, nofollow">
   <title>Company review — VERQIVIA</title>
   <link rel="stylesheet" href="./assets/styles.css">
   <link rel="stylesheet" href="./assets/company-review-portal.css">
@@ -17,6 +19,7 @@
   <link rel="stylesheet" href="./assets/pwa.css">
 </head>
 <body data-page="company-review">
+  <a class="skip-link" href="#main-content">Skip to main content</a>
   <header class="topbar">
     <a class="brand" href="./">◇ VERQIVIA</a>
     <nav aria-label="Primary">
@@ -25,7 +28,7 @@
     </nav>
   </header>
 
-  <main class="shell review-shell">
+  <main id="main-content" class="shell review-shell">
     <section class="review-head">
       <div class="eyebrow">SECURE ORGANIZATION REVIEW</div>
       <h1>Review specific claims</h1>

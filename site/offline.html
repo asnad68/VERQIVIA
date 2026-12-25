@@ -2,12 +2,14 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="referrer" content="no-referrer">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://verqivia-company-review.asnad-jajarm.workers.dev; frame-src 'none'; form-action 'self'; worker-src 'self'; manifest-src 'self'; upgrade-insecure-requests">
   <meta name="theme-color" content="#171717">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="VERQIVIA">
   <meta name="description" content="VERQIVIA offline notice.">
+  <meta name="robots" content="noindex, nofollow">
   <title>Offline — VERQIVIA</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" type="image/svg+xml" href="./assets/verqivia-icon.svg">
@@ -16,7 +18,8 @@
   <link rel="stylesheet" href="./assets/pwa.css">
 </head>
 <body>
-  <main class="shell verify-shell">
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+  <main id="main-content" class="shell verify-shell">
     <section class="panel">
       <div class="eyebrow">VERQIVIA OFFLINE</div>
       <h1>You are offline.</h1>
