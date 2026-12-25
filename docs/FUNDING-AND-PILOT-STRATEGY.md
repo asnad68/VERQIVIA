@@ -9,14 +9,51 @@ VERQIVIA is an early-stage business-identity and claim-verification prototype. R
 
 The immediate objective is **not to raise a large round**. It is to secure 2–3 design partners, complete a clearly scoped pilot, gather evidence of customer value, and then apply to the support programs whose eligibility fits the founder, team, location and technical maturity.
 
-## Potential local grant route — only if the founder is genuinely eligible in Hamburg
+## Germany route for a founder currently based outside Germany
 
-Because program eligibility depends on the founder's actual residence, company seat and where the work is carried out, this is **not an assumption that the project qualifies**. If the founder is resident in Hamburg and plans to establish and operate the business there, assess these official programs first:
+The founder has indicated willingness to relocate and establish a company in Germany if there is credible support, but no particular German city or funding eligibility is assumed. **Do not describe this as a request for “100% funding”: no German public body is known to guarantee full funding, relocation, a residence permit and business costs to an early-stage project.** Grants are competitive, program-specific and separate from immigration decisions.
 
-- **IFB Hamburg InnoFounder**: published support of up to €45,000 for a sole founder or €75,000 for a team, with a €2,500/month/person allowance for full-time work, subject to program rules. It is aimed at innovative, scalable ventures in the pre-founding phase or within the first year. Official page: https://www.ifbhh.de/foerderprogramm/innofounder
-- **IFB Hamburg InnoRampUp**: up to €150,000 for highly innovative technology / DeepTech startups under two years old with a registered office in Hamburg; it reimburses eligible project expenses (up to 90%), so it is not a no-cash-needed route. It expects strong technical novelty and a prototype and typically benefits from pilot/customer evidence. Official page: https://www.ifbhh.de/foerderprogramm/innorampup and https://innovationsstarter.com/innorampup/
+### First contact: Germany Trade & Invest (GTAI)
 
-These are potentially more concrete than a large EU grant **only if location, company age, technical novelty, founder status and application rules all fit**. Do not register a company or incur costs solely to chase a grant before confirming eligibility directly with the program administrator.
+GTAI provides free, confidential advice to international businesses considering a move to Germany, including location assessment, market-entry information, company/tax/legal information, financing and incentives, and referrals to relevant public funding partners. It is an information/advisory route, not a grant or an investor commitment.
+
+- Official service: https://www.gtai.de/en/invest/investment-consulting
+- Official project enquiry: https://www.gtai.de/en/invest/services
+- Published contact: invest@gtai.com
+
+Ask GTAI which city/state and support programs actually fit an internationally founded business-identity software project before selecting a location or paying incorporation/relocation costs.
+
+### Conditional route: EXIST Startup Grant
+
+EXIST supports early-stage, innovative, knowledge- or technology-based ventures through a participating German university/research institution; the university/institution submits the application. The published package can include a 12-month founder stipend (amount depends on founder status), team/material costs and coaching. International founders are not automatically excluded, but they must satisfy program rules, work with a participating institution, and have the required residence status by the start of funding where applicable. A degree or prior university affiliation, project fit, timing of company formation and a clear substantial innovation are material conditions.
+
+- Program: https://exist.de/en/programm/gruendungsstipendium/
+- Application process: https://exist.de/en/programm/gruendungsstipendium/antragsstellung/
+- Official contact: ptj-exist-gruendungsstipendium@fz-juelich.de
+
+This is **not a direct online grant application by an independent founder abroad**; first secure interest from a German university/startup network and request an eligibility review.
+
+### Later-stage route: EIC Accelerator
+
+The European Commission says founders from a non-associated third country may submit a short proposal intending to establish an eligible SME or relocate it to an EU Member State/associated country, but effective establishment must be evidenced by the full-proposal stage. It is highly competitive and expects substantial innovation, technology risk, market impact and a credible team. VERQIVIA should not treat it as likely funding until these claims and pilot evidence are strong.
+
+- Official program: https://eic.ec.europa.eu/eic-funding-opportunities/eic-accelerator_en
+- Official FAQ: https://eic.ec.europa.eu/eic-frequently-asked-questions/faqs-eic-accelerator_en
+
+### Immigration and incorporation are separate gates
+
+A German self-employment residence permit under §21 AufenthG is not automatically granted because a person has a startup idea or applies for a grant. Authorities assess economic interest or regional need, expected positive economic effects, the viability of the business concept and whether financing is secured, among other factors. Grant eligibility, incorporation and permission to live/work in Germany must be checked separately with the competent German mission/authority and qualified advisers.
+
+- Official law: https://www.gesetze-im-internet.de/aufenthg_2004/__21.html
+- Federal government guidance: https://www.make-it-in-germany.com/en/visa-recognition/visa-types/other/self-employment
+
+### Hamburg-specific programs — only after the location decision
+
+Do not prioritize Hamburg just because it appeared in an earlier search. If GTAI or another qualified adviser recommends Hamburg and the founder genuinely meets its local/company criteria, then assess:
+- **IFB Hamburg InnoFounder**: https://www.ifbhh.de/foerderprogramm/innofounder
+- **IFB Hamburg InnoRampUp**: https://www.ifbhh.de/foerderprogramm/innorampup and https://innovationsstarter.com/innorampup/
+
+Do not register a company, move, incur paid costs or transfer intellectual property based only on an informal expression of interest. Request written program eligibility guidance and review any agreement independently first.
 
 ## Funding strategy: priority order
 
