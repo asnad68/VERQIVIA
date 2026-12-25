@@ -9,9 +9,10 @@ on:
 permissions:
   contents: read
 
+# Reusable test calls must not cancel the caller or a separate push-triggered run.
 concurrency:
-  group: "verqivia-tests-${{ github.ref }}"
-  cancel-in-progress: true
+  group: "verqivia-tests-${{ github.ref }}-${{ github.run_id }}"
+  cancel-in-progress: false
 
 jobs:
   test:
