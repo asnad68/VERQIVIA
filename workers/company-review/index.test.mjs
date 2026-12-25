@@ -1,6 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ApiError, canonicalJson, normalizeDomain, normalizeEmail, safeEqual, validateClaims, handleRequest } from "./index.mjs";
+import { ApiError, canonicalJson, normalizeDomain, normalizeEmail, organizationInvitationUrl, safeEqual, validateClaims, handleRequest } from "./index.mjs";
+
+test("organization invitation URLs preserve the configured public base path and require HTTPS", () => {
+  const projectUrl = new URL(organizationInvitationUrl("https://asnad68.github.io/VERQIVIA", "invite-123", "token-456"));
+  assert.equal(projectUrl.origin, "https://asnad68.github.io");
+  assert.equal(projectUrl.pathname, "/VERQIVIA/organization.html");
+  assert.equal(projectUrl.hash, "#invite=invite-123&token=token-456");
+
+  const customDomainUrl = new URL(organizationInvitationUrl("https://verqivia.ir", "invite-123", "token-456"));
+  assert.equal(customDomainUrl.pathname, "/organization.html");
+
+  assert.throws(() => organizationInvitationUrl("http://verqivia.ir", "invite-123", "token-456"), (error) =>
+    error instanceof ApiError && error.code === "PUBLIC_SITE_NOT_CONFIGURED"
+  );
+});
 
 test("normalizes company domains and exact-domain email", () => {
   assert.equal(normalizeDomain("Example.COM."), "example.com");
