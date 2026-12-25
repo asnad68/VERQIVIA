@@ -9,6 +9,15 @@ VERQIVIA is an early-stage business-identity and claim-verification prototype. R
 
 The immediate objective is **not to raise a large round**. It is to secure 2–3 design partners, complete a clearly scoped pilot, gather evidence of customer value, and then apply to the support programs whose eligibility fits the founder, team, location and technical maturity.
 
+## Potential local grant route — only if the founder is genuinely eligible in Hamburg
+
+Because program eligibility depends on the founder's actual residence, company seat and where the work is carried out, this is **not an assumption that the project qualifies**. If the founder is resident in Hamburg and plans to establish and operate the business there, assess these official programs first:
+
+- **IFB Hamburg InnoFounder**: published support of up to €45,000 for a sole founder or €75,000 for a team, with a €2,500/month/person allowance for full-time work, subject to program rules. It is aimed at innovative, scalable ventures in the pre-founding phase or within the first year. Official page: https://www.ifbhh.de/foerderprogramm/innofounder
+- **IFB Hamburg InnoRampUp**: up to €150,000 for highly innovative technology / DeepTech startups under two years old with a registered office in Hamburg; it reimburses eligible project expenses (up to 90%), so it is not a no-cash-needed route. It expects strong technical novelty and a prototype and typically benefits from pilot/customer evidence. Official page: https://www.ifbhh.de/foerderprogramm/innorampup and https://innovationsstarter.com/innorampup/
+
+These are potentially more concrete than a large EU grant **only if location, company age, technical novelty, founder status and application rules all fit**. Do not register a company or incur costs solely to chase a grant before confirming eligibility directly with the program administrator.
+
 ## Funding strategy: priority order
 
 ### 1. In-kind technical credits and mentor support
