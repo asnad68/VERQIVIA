@@ -9,6 +9,8 @@ class OrgD1 {
     this.users = [];
     this.sentMessages = [];
     this.cleanupPasses = 0;
+    this.loginUser = null;
+    this.authChallenges = new Map();
   }
 
   prepare(sql) {
@@ -30,7 +32,9 @@ class OrgD1 {
           for (const row of db.organizations.values()) if (row.organization_id === p[0]) return structuredClone(row);
           return null;
         }
-        if (statement.startsWith("SELECT u.user_id,u.organization_id,u.email FROM verqivia_org_users")) return null;
+        if (statement.startsWith("SELECT u.user_id,u.organization_id,u.email FROM verqivia_org_users")) {
+          return db.loginUser && db.loginUser.email === p[0] ? structuredClone(db.loginUser) : null;
+        }
         if (statement.startsWith("SELECT challenge_id,created_at,expires_at FROM verqivia_org_auth_challenges")) return null;
         throw new Error("Unexpected D1 first() statement: " + statement);
       },
@@ -67,6 +71,22 @@ class OrgD1 {
           const row = [...db.organizations.values()].find((item) => item.organization_id === p[4]);
           if (row) Object.assign(row, { organization_name: p[0], domain_challenge_hash: p[1], domain_challenge_expires_at: p[2], updated_at: p[3] });
           return { meta: { changes: row ? 1 : 0 } };
+        }
+        if (statement.startsWith("INSERT INTO verqivia_org_auth_challenges")) {
+          db.authChallenges.set(p[0], {
+            challenge_id: p[0], organization_id: p[1], user_id: p[2],
+            invitation_id: p[3], email: p[4], purpose: p[5], otp_hash: p[6],
+            expires_at: p[7], attempts: 0, used_at: null, created_at: p[8]
+          });
+          return { meta: { changes: 1 } };
+        }
+        if (statement.startsWith("UPDATE verqivia_org_auth_challenges SET used_at=")) {
+          const row = db.authChallenges.get(p[1]);
+          if (row && !row.used_at) {
+            row.used_at = p[0];
+            return { meta: { changes: 1 } };
+          }
+          return { meta: { changes: 0 } };
         }
         if (statement.startsWith("UPDATE verqivia_org_rate_limits")) return { meta: { changes: 1 } };
         if (statement.startsWith("DELETE FROM verqivia_org_auth_challenges")) { db.cleanupPasses += 1; return { meta: { changes: 0 } }; }
@@ -190,20 +210,43 @@ test("a missing or incorrect DNS TXT response does not send an owner code or act
   }
 });
 
-test("login start does not disclose whether an organization email exists", async () => {
-  const DB = new OrgD1();
-  const response = await handleRequest(request("/v1/organization/login/start", "POST", {
+test("login start uses the same response shape for existing and unknown organization emails", async () => {
+  const secret = "test-secret-with-more-than-thirty-two-characters";
+  const unknownDB = new OrgD1();
+  const unknownResponse = await handleRequest(request("/v1/organization/login/start", "POST", {
     email: "unknown@example.com"
   }), {
-    DB,
-    NOTHING_COMPANY_REVIEW_SECRET: "test-secret-with-more-than-thirty-two-characters",
+    DB: unknownDB,
+    NOTHING_COMPANY_REVIEW_SECRET: secret,
     NOTHING_ORG_SELF_SERVICE_ENABLED: "true"
   });
-  assert.equal(response.status, 200);
-  const body = await response.json();
-  assert.equal(body.data.status, "code_sent_if_account_exists");
-  assert.equal(typeof body.data.challenge_id, "string");
-  assert.equal(DB.sentMessages.length, 0);
+  assert.equal(unknownResponse.status, 200);
+  const unknownBody = await unknownResponse.json();
+  assert.equal(unknownBody.data.status, "code_sent_if_account_exists");
+  assert.equal(typeof unknownBody.data.challenge_id, "string");
+
+  const existingDB = new OrgD1();
+  existingDB.loginUser = {
+    user_id: "user-1",
+    organization_id: "org-1",
+    email: "owner@example.com"
+  };
+  // No email provider is configured in this test, so challenge creation follows the
+  // same generic outward response path without sending a message or revealing the account.
+  const existingResponse = await handleRequest(request("/v1/organization/login/start", "POST", {
+    email: "owner@example.com"
+  }), {
+    DB: existingDB,
+    NOTHING_COMPANY_REVIEW_SECRET: secret,
+    NOTHING_ORG_SELF_SERVICE_ENABLED: "true"
+  });
+  assert.equal(existingResponse.status, 200);
+  const existingBody = await existingResponse.json();
+  assert.equal(existingBody.data.status, "code_sent_if_account_exists");
+  assert.deepEqual(Object.keys(existingBody.data).sort(), Object.keys(unknownBody.data).sort());
+  assert.equal(existingBody.data.message, unknownBody.data.message);
+  assert.match(existingBody.data.email_hint, /^o\*\*\*@example\.com$/);
+  assert.equal(existingDB.sentMessages.length, 0);
 });
 
 test("organization profile and session routes require an authenticated bearer session", async () => {
