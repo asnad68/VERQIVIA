@@ -129,3 +129,23 @@ The nine outstanding workstreams have been promoted to a formal, evidence-driven
 All nine remain open; the detailed acceptance criteria and dependencies are in [PRODUCTION-COMPLETION-ROADMAP.md](PRODUCTION-COMPLETION-ROADMAP.md). The master [ROADMAP.md](ROADMAP.md) now tracks them as Phase 8. In particular, existing backup utilities and CI tests do not count as a live D1 recovery drill; experimental ML-DSA code does not count as a production post-quantum migration; browser-side status checks do not count as continuous monitoring.
 
 **Release decision:** VERQIVIA remains a controlled pilot / experimental verification infrastructure. Do not describe it as fully production-ready until the required evidence for all nine gates has been reviewed and recorded. Payment and wallet functionality remain disabled.
+
+
+## Second-audit fixes in repository — 25 December 2026
+
+### Implemented in code / workflow configuration
+- Pages and Cloudflare Worker deployment workflows now invoke the reusable full test workflow and require it to pass before deployment.
+- Added a scheduled every-six-hours check for the deployed Cloudflare Worker readiness route and the fixed synthetic identity profile. The workflow is configured to create/update a GitHub incident issue on failure and close that incident only after a later successful check. The first valid live check and alert/recovery cycle still need to be verified.
+- Organization anonymous mutation routes now use an aggregate per-IP rate limit in addition to the narrower per-domain/email controls. The Worker also has opportunistic TTL cleanup for expired OTP challenges, old sessions, old rate-limit rows, expired invitations, and stale incomplete registrations. These are engineering TTLs, not an approved legal retention policy.
+- Organization member role changes, revocations, logout, and invitation/audit lifecycle now use D1 batch writes so state changes and their corresponding audit events are coupled. The company-review OTP and reviewer-response paths were hardened similarly; regression tests include a simulated audit-insert failure.
+- Organization invitation URLs preserve a configured GitHub Pages project subpath. The Worker public site origin now uses the known Pages project URL until the custom domain is externally verified.
+- Added Dependabot update proposals for GitHub Actions, Python, npm and Docker dependencies; added scheduled CodeQL analysis for JavaScript/TypeScript and Python; added CI YAML parsing across workflow files.
+- Added `.github/BRANCH-PROTECTION-SETUP.md` and linked it from the README. This is a setup guide only; the actual `main` branch protection rule must still be enabled and verified in GitHub Settings.
+
+### Verification status at the time of this update
+- The repository's last known successful test baseline was [run #51768919139](https://github.com/asnad68/VERQIVIA/actions/runs/51768919139), before these second-audit code changes.
+- New CI and CodeQL runs for the latest changes were queued or in progress at the last status check; do not treat these changes as fully validated until the latest full test, security-analysis, and deployment-gate runs finish successfully.
+- The previous health-workflow attempt [#51823630693](https://github.com/asnad68/VERQIVIA/actions/runs/51823630693) failed while the workflow definition was malformed. The shell quoting has since been corrected and the test suite now parses every workflow YAML file; a fresh successful run is required to close this issue.
+- No production D1 restore drill, Cloudflare config backup success after the 403, independent penetration test, legal privacy sign-off, real organization pilot, OIDC/SSO configuration, custom-domain verification, or end-to-end post-quantum migration was performed by these repository commits.
+
+**Release decision remains unchanged:** VERQIVIA is a controlled pilot / experimental verification infrastructure. Payment and wallet features remain disabled.
