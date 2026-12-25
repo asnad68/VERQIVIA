@@ -4,6 +4,11 @@ on:
     # A real, bounded readiness + synthetic identity check every six hours.
     - cron: "19 */6 * * *"
   workflow_dispatch:
+  push:
+    branches: ["main"]
+    paths:
+      - ".github/workflows/free-backend-health.yml"
+      - "scripts/check_backend_health.py"
 
 permissions:
   contents: read
