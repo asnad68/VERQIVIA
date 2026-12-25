@@ -20,6 +20,17 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE }}
     steps:
+      - name: Check out the repository backup utility
+        uses: actions/checkout@v7
+
+      - name: Set up Python for authenticated backup encryption
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install pinned cryptography library
+        run: python -m pip install --disable-pip-version-check cryptography==50.0.2
+
       - name: Validate required secrets without displaying values
         shell: bash
         run: |
@@ -65,20 +76,25 @@ jobs:
           test -s "$TMP/config.json"
           jq -e '.format == "VERQIVIA-Cloudflare-Recovery-Config-v1" and (.dns_records | type == "array") and (.worker_routes | type == "array")' "$TMP/config.json" >/dev/null
 
-          openssl enc -aes-256-cbc -salt -pbkdf2 -iter 600000 -md sha256             -pass env:VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE             -in "$TMP/config.json" -out backup-output/VERQIVIA-Cloudflare-config.json.enc
+          python scripts/backup_crypto.py encrypt \
+            --input "$TMP/config.json" --output backup-output/VERQIVIA-Cloudflare-config.v2.enc \
+            --passphrase-env VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE
 
-          openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256             -pass env:VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE             -in backup-output/VERQIVIA-Cloudflare-config.json.enc -out "$TMP/config-restored.json"
-          cmp --silent "$TMP/config.json" "$TMP/config-restored.json" || { echo "::error::Encrypted configuration failed integrity verification."; exit 1; }
+          python scripts/backup_crypto.py decrypt \
+            --input backup-output/VERQIVIA-Cloudflare-config.v2.enc --output "$TMP/config-restored.json" \
+            --passphrase-env VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE
+          cmp --silent "$TMP/config.json" "$TMP/config-restored.json" || { echo "::error::Authenticated configuration restore failed integrity verification."; exit 1; }
+          jq -e '.format == "VERQIVIA-Cloudflare-Recovery-Config-v1" and (.dns_records | type == "array")' "$TMP/config-restored.json" >/dev/null
 
-          sha256sum backup-output/VERQIVIA-Cloudflare-config.json.enc | awk '{print $1 "  VERQIVIA-Cloudflare-config.json.enc"}' > backup-output/VERQIVIA-Cloudflare-config.json.enc.sha256
+          sha256sum backup-output/VERQIVIA-Cloudflare-config.v2.enc | awk '{print $1 "  VERQIVIA-Cloudflare-config.v2.enc"}' > backup-output/VERQIVIA-Cloudflare-config.v2.enc.sha256
           {
             echo "VERQIVIA encrypted Cloudflare configuration backup"
             echo "UTC created: $(date -u +'%Y-%m-%d %H:%M:%S')"
             echo "Zone: verqivia.ir"
             echo "Worker: verqivia-company-review"
             echo "Contents: sanitized zone metadata, DNS records, Worker settings metadata and Worker routes"
-            echo "Encryption: OpenSSL AES-256-CBC with PBKDF2-HMAC-SHA256 (600000 iterations)"
-            echo "Integrity: SHA-256 checksum and decrypt/compare verification passed"
+            echo "Encryption: VERQIVIA v2 AES-256-GCM with PBKDF2-HMAC-SHA256 (600000 iterations)"
+            echo "Integrity: AES-GCM authentication tag, SHA-256 checksum and decrypt/compare verification passed"
             echo "Excluded: API tokens, Worker secret values, environment variable values, private keys"
             echo "Required decryption secret name: VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE"
             echo "This is not a Resend dashboard export; check Resend domain status separately."

@@ -23,6 +23,14 @@ jobs:
       - name: Check out repository configuration
         uses: actions/checkout@v4
 
+      - name: Set up Python for authenticated backup encryption
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install pinned cryptography library
+        run: python -m pip install --disable-pip-version-check cryptography==50.0.2
+
       - name: Validate required secrets without displaying values
         shell: bash
         run: |
@@ -107,7 +115,7 @@ jobs:
           }
 
           RAW_SQL="backup-output/verqivia-d1-plaintext.sql"
-          ENCRYPTED_SQL="backup-output/VERQIVIA-D1-backup.sql.enc"
+          ENCRYPTED_SQL="backup-output/VERQIVIA-D1-backup.v2.enc"
 
           # The signed URL is short-lived. It is never printed to logs or saved in the artifact.
           curl --silent --show-error --fail "$SIGNED_URL" --output "$RAW_SQL"
@@ -117,18 +125,20 @@ jobs:
             exit 1
           }
 
-          openssl enc -aes-256-cbc -salt -pbkdf2 -iter 600000 -md sha256 \
-            -pass env:VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE \
-            -in "$RAW_SQL" -out "$ENCRYPTED_SQL"
+          python scripts/backup_crypto.py encrypt \
+            --input "$RAW_SQL" --output "$ENCRYPTED_SQL" \
+            --passphrase-env VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE
 
-          openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 \
-            -pass env:VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE \
-            -in "$ENCRYPTED_SQL" -out /tmp/verqivia-d1-roundtrip.sql
+          python scripts/backup_crypto.py decrypt \
+            --input "$ENCRYPTED_SQL" --output /tmp/verqivia-d1-roundtrip.sql \
+            --passphrase-env VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE
 
           cmp --silent "$RAW_SQL" /tmp/verqivia-d1-roundtrip.sql || {
-            echo "::error::The encrypted D1 backup did not pass the decrypt-and-compare integrity check."
+            echo "::error::The encrypted D1 backup did not pass the authenticated decrypt-and-compare check."
             exit 1
           }
+
+          python scripts/verify_d1_restore.py /tmp/verqivia-d1-roundtrip.sql
 
           rm -f "$RAW_SQL" /tmp/verqivia-d1-roundtrip.sql
           sha256sum "$ENCRYPTED_SQL" | awk '{print $1 "  VERQIVIA-D1-backup.sql.enc"}' > backup-output/VERQIVIA-D1-backup.sql.enc.sha256
@@ -140,8 +150,8 @@ jobs:
             echo "Database: verqivia-company-review-db"
             echo "Worker: verqivia-company-review"
             echo "Git commit: $GITHUB_SHA"
-            echo "Encryption: OpenSSL AES-256-CBC with PBKDF2-HMAC-SHA256 (600000 iterations)"
-            echo "Integrity: SHA-256 checksum plus successful local decrypt-and-compare test"
+            echo "Encryption: versioned VERQIVIA v2 AES-256-GCM with PBKDF2-HMAC-SHA256 (600000 iterations)"
+            echo "Integrity: AES-GCM authentication tag, SHA-256 checksum, decrypt/compare and isolated SQLite restore check"
             echo "Plaintext SQL was deleted before upload."
             echo "Required decryption secret name: VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE"
             echo "The secret value is not included in this artifact."

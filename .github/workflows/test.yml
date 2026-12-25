@@ -66,12 +66,12 @@ jobs:
           trap 'rm -rf "$temp_dir"' EXIT
           export VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE="$BACKUP_TEST_PASSPHRASE"
           printf '%s\n' 'VERQIVIA test-only backup payload' > "$temp_dir/plain.sql"
-          openssl enc -aes-256-cbc -salt -pbkdf2 -iter 600000 -md sha256 \
-            -pass env:VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE \
-            -in "$temp_dir/plain.sql" -out "$temp_dir/plain.sql.enc"
-          openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 \
-            -pass env:VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE \
-            -in "$temp_dir/plain.sql.enc" -out "$temp_dir/restored.sql"
+          python scripts/backup_crypto.py encrypt \
+            --input "$temp_dir/plain.sql" --output "$temp_dir/plain.v2.enc" \
+            --passphrase-env VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE
+          python scripts/backup_crypto.py decrypt \
+            --input "$temp_dir/plain.v2.enc" --output "$temp_dir/restored.sql" \
+            --passphrase-env VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE
           cmp --silent "$temp_dir/plain.sql" "$temp_dir/restored.sql"
       - name: Validate deployment YAML syntax
         run: |
@@ -91,6 +91,9 @@ jobs:
         run: python scripts/build_pwa_icons.py --output-dir site/assets
       - name: Run authenticated pilot API contract tests
         run: python -m unittest tests.test_pilot_api -v
+      - name: Test authenticated backup encryption and D1 restore validation
+        run: python -m unittest tests.test_backup_crypto tests.test_backup_restore -v
+
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
 
