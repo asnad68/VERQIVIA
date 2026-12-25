@@ -2,8 +2,11 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="referrer" content="no-referrer">
+  <meta name="description" content="Current data handling and controlled-pilot privacy boundaries for VERQIVIA.">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://verqivia-company-review.asnad-jajarm.workers.dev; frame-src 'none'; form-action 'self'; worker-src 'self'; manifest-src 'self'; upgrade-insecure-requests">
+  <link rel="canonical" href="https://asnad68.github.io/VERQIVIA/privacy.html">
   <title>Privacy — VERQIVIA</title>
   <link rel="stylesheet" href="./assets/styles.css">
   <meta name="theme-color" content="#171717">
@@ -15,31 +18,60 @@
   <link rel="stylesheet" href="./assets/pwa.css">
 </head>
 <body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
 <header class="topbar"><a class="brand" href="./">◇ VERQIVIA</a><nav><a href="./register.html">Register</a><a href="./verify.html">Verify</a></nav></header>
-<main class="shell narrow-page">
-  <div class="eyebrow">PRIVACY</div>
-  <h1>VERQIVIA Browser Extension &amp; Registration Web App</h1>
-  <p class="lead">This page describes the current prototype's data boundary.</p>
+<main id="main-content" class="shell narrow-page">
+  <div class="eyebrow">PRIVACY &amp; DATA BOUNDARY</div>
+  <h1>How VERQIVIA handles information.</h1>
+  <p class="lead">This notice describes the current experimental website and controlled-pilot components. It is not a statement of GDPR compliance or a production privacy programme.</p>
+
   <section class="panel compact-panel">
-    <h2>Browser extension</h2>
-    <p>The extension inspects the active page only after you press the inspection button. It can read the page title, URL, hostname, canonical URL, public site name metadata and public description metadata needed to create a draft.</p>
-    <p>Draft data can be stored locally in browser storage so it survives opening the registration page. The extension does not request browsing-history access, cookies, passwords, seed phrases or private keys.</p>
-    <h2>Registration</h2>
-    <p>When a user submits a registration, the deployed VERQIVIA service may store the submitted business or brand information needed for the identity record. Registration does not itself establish independent verification; claims can remain self-claimed until a verification procedure is completed.</p>
-    <h2>Organization workspace</h2>
-    <p>When an organization starts registration, VERQIVIA stores the organization name and domain, the nominated owner email address, a hashed DNS TXT challenge, its expiry and the result/time of the DNS check. The exact DNS TXT value is displayed to the registrant so it can be published by the domain operator.</p>
-    <p>For owner verification and sign-in, VERQIVIA sends a one-time email code. The code itself is not stored in the database; a one-way hash, expiry, attempt count and use timestamp are stored to validate it once. The service also stores organization membership, role, invitation status, hashed session tokens, timestamps and security/audit events. Rate-limit keys are derived from the connecting IP and request subject using a server-side secret; the raw IP is not written into the rate-limit table.</p>
-    <p>The organization identity record can contain the public organization name, official website, description, self-claimed statements, DNS-control evidence and verification events. Do not submit passwords, private keys, confidential business documents or personal information that is not needed for the identity record.</p>
-    <p>Organization sessions expire after four hours. The browser keeps the active session token in page memory only; it is not saved to localStorage, sessionStorage or cookies. Reloading the page requires a new email-code sign-in.</p>
-    <p>Organization records, membership and audit data are stored in the existing Cloudflare D1 database. A complete automated retention/deletion schedule and self-service account deletion process are not yet implemented. Those policies, plus jurisdiction-specific privacy review, must be finalized before broad commercial use.</p>
-    <p>DNS verification demonstrates control of a DNS record at the time checked. An email code demonstrates access to a mailbox. Neither verifies legal-entity status, legal ownership or authority to represent the organization.</p>
-    <h2>Organization invitations and email</h2>
-    <p>When an organization administrator invites a colleague, VERQIVIA sends a private invitation link and a separate one-time email code to an address at the organization's verified primary domain. Invitation metadata, role, expiry and acceptance state are stored. Public company-review invitations and automatic outreach remain disabled.</p>
-    <h2>Wallets and payments</h2>
-    <p>The public prototype keeps wallet connection disabled by default while the deployment security boundary is reviewed. When payment is enabled, a compatible wallet provider is used to approve a transaction. VERQIVIA does not ask users to enter a wallet seed phrase or private key. The service verifies payment through its server-side chain adapter rather than trusting a browser-reported transaction result.</p>
-    <h2>Current prototype status</h2>
-    <p>The extension can run in demo/activation-gated mode. Production payment, retention, deletion procedures, jurisdiction-specific privacy terms and any on-chain NFT issuance must be finalized before commercial launch.</p>
-    <p><a href="./security.html">Read the security boundary →</a></p><p><a href="./register.html">Return to registration →</a></p>
+    <h2>Important — controlled pilot only</h2>
+    <p>VERQIVIA has not yet published a complete production data-controller identity, a dedicated privacy contact, a legally reviewed retention schedule or a self-service data deletion process. Do not submit confidential business records, identity documents, special-category personal data, passwords, private keys or information that you do not have authority to share.</p>
+    <p>Until those arrangements are completed and the applicable legal review is done, the organization workspace should be limited to controlled testing and the minimum business contact information needed to evaluate the workflow.</p>
+  </section>
+
+  <section class="panel section-gap-panel">
+    <h2>Information a controlled organization test may process</h2>
+    <p>When an organization starts registration, the service processes its name and domain, the nominated owner name and same-domain email address, a hashed DNS challenge and its expiry, and the result and time of the DNS check.</p>
+    <p>For owner verification and sign-in, the service sends a one-time email code. The code itself is not stored; a one-way hash, expiry, attempt count and use timestamp are stored to validate it once. Organization membership, role, invitation status, hashed session tokens, timestamps and security/audit events are also stored.</p>
+    <p>Rate-limit keys are derived from the connecting IP address and request subject with a server-side secret. The raw IP is not written to that rate-limit table. The hosting and email providers may nevertheless process normal connection and delivery metadata as part of operating their services.</p>
+    <p>The organization identity record may contain a public organization name, official website, description, self-claimed statements, DNS-control evidence and verification events. These statements remain SELF-CLAIMED unless an independent review changes their status.</p>
+    <p>Organization sessions expire after four hours. The browser keeps the active bearer token in page memory only; it is not saved to localStorage, sessionStorage or cookies. Reloading the page requires another email-code sign-in.</p>
+  </section>
+
+  <section class="panel section-gap-panel">
+    <h2>Service providers and storage</h2>
+    <p>The current organization workspace stores its records in the project's existing Cloudflare D1 database and runs through a Cloudflare Worker. One-time access and invitation emails are sent through the configured Resend email API. This notice does not claim a particular data-residency region or a complete provider/subprocessor inventory; those details must be documented before production use.</p>
+    <p>Organization records, membership, invitations, audit data and rate-limit records can remain in D1. A complete automated retention/deletion schedule, deletion workflow and tested backup restoration process for live customer data are not yet established. These are release blockers for broad commercial use.</p>
+  </section>
+
+  <section class="panel section-gap-panel">
+    <h2>Purpose and boundaries</h2>
+    <p>The current data is used to operate the requested organization registration, mailbox verification, team access, profile editing, verification history and security controls. A DNS TXT result proves control of a DNS record at the time checked. An email code proves access to a mailbox. Neither proves legal-entity status, legal ownership or authority to represent an organization.</p>
+    <p>The public verification pages also read published identity, evidence, verification-event, procedure and proof data. These public records may be visible to anyone. Do not put confidential or personal source material into public evidence records.</p>
+  </section>
+
+  <section class="panel section-gap-panel">
+    <h2>Support and sponsorship enquiries</h2>
+    <p>The Support page currently builds an enquiry text file in the visitor's browser. It does not send the form to VERQIVIA, does not submit data to the API and does not store the form in browser storage. The visitor must choose separately whether and how to share the downloaded file.</p>
+  </section>
+
+  <section class="panel section-gap-panel">
+    <h2>Wallets, payments and financial information</h2>
+    <p>Wallet connection and payment features remain disabled on the public deployment. The site does not ask for seed phrases or private keys. Do not send wallet credentials, payment-card information or crypto-transfer details through any project page or support channel.</p>
+  </section>
+
+  <section class="panel section-gap-panel">
+    <h2>Cookies, local storage and offline behaviour</h2>
+    <p>The organization workspace uses a short-lived in-memory session token and does not persist that token in localStorage, sessionStorage or cookies. The browser extension can keep a draft locally when a user explicitly uses that feature. The PWA service worker caches selected static assets, not live verification responses or organization records.</p>
+  </section>
+
+  <section class="panel section-gap-panel">
+    <h2>Questions, access and deletion requests</h2>
+    <p>A formally designated production privacy contact and a verified request-handling workflow have not yet been published. This is a material gap, not an assurance that requests are automatically handled. Before production onboarding, VERQIVIA must publish the responsible legal entity and contact details, purposes and lawful bases, recipient/subprocessor details, data-residency information, retention periods, data-subject request procedure and a documented deletion/backup-expiry process.</p>
+    <p>For now, use only controlled test information and do not send personal documents or confidential material.</p>
+    <p><a href="./security.html">Read the security boundary →</a> · <a href="./terms.html">Read the service terms →</a></p>
   </section>
 </main>
 <footer class="footer shell"><span>VERQIVIA v0.1 · Prototype / Research</span></footer>

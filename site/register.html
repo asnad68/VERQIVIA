@@ -2,10 +2,12 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+  <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com; style-src 'self'; img-src 'self' data:; connect-src 'self' https: https://accounts.google.com; frame-src https://accounts.google.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self' https://accounts.google.com; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://verqivia-company-review.asnad-jajarm.workers.dev https://accounts.google.com; frame-src https://accounts.google.com; form-action 'self'; worker-src 'self'; manifest-src 'self'; upgrade-insecure-requests">
 <meta name="description" content="Register a business identity with VERQIVIA.">
-<title>Register — VERQIVIA</title>
+<link rel="canonical" href="https://asnad68.github.io/VERQIVIA/register.html">
+  <title>Register — VERQIVIA</title>
 <link rel="stylesheet" href="./assets/styles.css">
 <link rel="stylesheet" href="./register.css">
   <meta name="theme-color" content="#171717">
@@ -17,11 +19,12 @@
   <link rel="stylesheet" href="./assets/pwa.css">
 </head>
 <body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
 <header class="topbar">
   <a class="brand" href="./">◇ VERQIVIA</a>
   <nav aria-label="Primary"><a href="./verify.html">Verify</a><a class="active" href="./register.html">Register</a><a href="./organization.html">Organization</a><a href="./portal.html">Portal</a><a href="./privacy.html">Privacy</a><a href="https://github.com/asnad68/VERQIVIA" rel="noreferrer">Repository</a></nav>
 </header>
-<main class="shell register-shell">
+<main id="main-content" class="shell register-shell">
   <section class="register-head">
     <div><div class="eyebrow">VERQIVIA IDENTITY INTAKE</div><h1>Prepare a business identity record</h1><p class="lead">This page prepares identity data for a controlled pilot. Official organization registration is deployment-gated and requires the separate identity-control boundary described in the project documentation.</p></div>
     <div id="registration-state" class="status status-neutral">SERVICE CHECK</div>
