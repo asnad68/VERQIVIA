@@ -29,7 +29,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  quality:
+    name: Full test suite before Worker deployment
+    uses: ./.github/workflows/test.yml
+    permissions:
+      contents: read
+
   deploy:
+    needs: quality
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
