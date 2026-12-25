@@ -1,12 +1,13 @@
 name: VERQIVIA Free Backend Health
 on:
   schedule:
-    # One real readiness check every six hours. This is monitoring, not a keep-alive loop.
+    # A real, bounded readiness + synthetic identity check every six hours.
     - cron: "19 */6 * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
+  issues: write
 
 concurrency:
   group: verqivia-free-backend-health
@@ -14,11 +15,12 @@ concurrency:
 
 jobs:
   health:
-    if: ${{ vars.VERQIVIA_ENROLLMENT_API_ORIGIN != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 7
+    permissions:
+      contents: read
     env:
-      API_ORIGIN: ${{ vars.VERQIVIA_ENROLLMENT_API_ORIGIN }}
+      API_ORIGIN: ${{ vars.VERQIVIA_COMPANY_REVIEW_API_ORIGIN || 'https://verqivia-company-review.asnad-jajarm.workers.dev' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -26,5 +28,53 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - name: Check public API and PostgreSQL readiness
-        run: python scripts/check_backend_health.py --origin "$API_ORIGIN"
+      - name: Check deployed Worker readiness and synthetic profile
+        run: python scripts/check_backend_health.py --origin "$API_ORIGIN" --attempts 3 --interval-seconds 5
+
+  alert-on-failure:
+    if: failure()
+    needs: health
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Create or update the service health incident
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          title="VERQIVIA automated service health alert"
+          existing="$(gh issue list --state open --limit 100 --json number,title --jq '.[] | select(.title == "VERQIVIA automated service health alert") | .number' | head -n 1)"
+          body="The scheduled or manually requested VERQIVIA Worker health check failed.\n\nRun: $RUN_URL\nCommit: $GITHUB_SHA\n\nThis issue is created by monitoring automation. It contains no secrets. Check Worker readiness, the synthetic profile route and current GitHub Actions logs."
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body"
+          fi
+
+  close-alert-after-recovery:
+    if: success()
+    needs: health
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Close a prior automated health incident after a successful check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          title="VERQIVIA automated service health alert"
+          existing="$(gh issue list --state open --limit 100 --json number,title --jq '.[] | select(.title == "VERQIVIA automated service health alert") | .number' | head -n 1)"
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body "The automated VERQIVIA health check passed again. Recovery check: $RUN_URL"
+            gh issue close "$existing" --reason completed
+          fi
