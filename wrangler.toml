@@ -4,7 +4,8 @@ compatibility_date = "2026-12-19"
 workers_dev = true
 
 [vars]
-NOTHING_PUBLIC_SITE_ORIGIN = "https://verqivia.ir"
+# Use the verified GitHub Pages project URL until verqivia.ir custom-domain DNS/TLS is independently confirmed.
+NOTHING_PUBLIC_SITE_ORIGIN = "https://asnad68.github.io/VERQIVIA"
 NOTHING_ALLOWED_ORIGIN = "https://verqivia.ir,https://www.verqivia.ir,https://asnad68.github.io"
 NOTHING_EMAIL_FROM = "VERQIVIA <notifications@mail.verqivia.ir>"
 NOTHING_COMPANY_REVIEW_SENDER_DOMAIN = "mail.verqivia.ir"
