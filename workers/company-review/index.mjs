@@ -328,8 +328,9 @@ async function sendCode(env, payload) {
       .bind(codeHash, expires, now, emailHash, now, row.request_id, plusSeconds(now, -60)),
     db.prepare(
       "INSERT INTO company_confirmation_events(request_id,event_type,payload_json,occurred_at) " +
-      "SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM company_confirmation_requests WHERE request_id=? AND status='SENT' AND otp_hash=? AND otp_expires_at=? AND otp_sent_at=? AND otp_send_count=?)"
-    ).bind(row.request_id, "REVIEW_CODE_QUEUED", queuePayload, now, row.request_id, codeHash, expires, now, Number(row.otp_send_count || 0) + 1),
+      "SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM company_confirmation_requests WHERE request_id=? AND status='SENT' AND otp_hash=? AND otp_expires_at=? AND otp_sent_at=? AND otp_send_count=?) " +
+      "UNION ALL SELECT NULL,'REVIEW_CODE_QUEUED','{}',? WHERE NOT EXISTS (SELECT 1 FROM company_confirmation_requests WHERE request_id=? AND status='SENT' AND otp_hash=? AND otp_expires_at=? AND otp_sent_at=? AND otp_send_count=?)"
+    ).bind(row.request_id, "REVIEW_CODE_QUEUED", queuePayload, now, row.request_id, codeHash, expires, now, Number(row.otp_send_count || 0) + 1, now, row.request_id, codeHash, expires, now, Number(row.otp_send_count || 0) + 1),
   ]);
   if (Number(queued?.[0]?.meta?.changes || 0) !== 1) throw new ApiError(429, "CODE_SEND_COOLDOWN", "Wait at least 60 seconds before requesting another code.");
   if (Number(queued?.[1]?.meta?.changes || 0) !== 1) throw new ApiError(503, "AUDIT_WRITE_FAILED", "The code request was not saved because its audit record could not be stored.");
@@ -345,8 +346,9 @@ async function sendCode(env, payload) {
         .bind(failedAt, row.request_id, codeHash),
       db.prepare(
         "INSERT INTO company_confirmation_events(request_id,event_type,payload_json,occurred_at) " +
-        "SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM company_confirmation_requests WHERE request_id=? AND status='SENT' AND otp_hash IS NULL AND otp_expires_at IS NULL AND updated_at=?)"
-      ).bind(row.request_id, "REVIEW_CODE_DELIVERY_FAILED", failurePayload, failedAt, row.request_id, failedAt),
+        "SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM company_confirmation_requests WHERE request_id=? AND status='SENT' AND otp_hash IS NULL AND otp_expires_at IS NULL AND updated_at=?) " +
+        "UNION ALL SELECT NULL,'REVIEW_CODE_DELIVERY_FAILED','{}',? WHERE NOT EXISTS (SELECT 1 FROM company_confirmation_requests WHERE request_id=? AND status='SENT' AND otp_hash IS NULL AND otp_expires_at IS NULL AND updated_at=?)"
+      ).bind(row.request_id, "REVIEW_CODE_DELIVERY_FAILED", failurePayload, failedAt, row.request_id, failedAt, failedAt, row.request_id, failedAt),
     ]);
     if (Number(recordedFailure?.[0]?.meta?.changes || 0) !== 1 || Number(recordedFailure?.[1]?.meta?.changes || 0) !== 1) {
       throw new ApiError(503, "AUDIT_WRITE_FAILED", "Email delivery failed and the OTP state could not be safely finalized. Do not retry until the request state is checked.");
@@ -378,8 +380,9 @@ async function submitResponse(env, payload) {
         .bind(at, row.request_id, row.otp_hash),
       db.prepare(
         "INSERT INTO company_confirmation_events(request_id,event_type,payload_json,occurred_at) " +
-        "SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM company_confirmation_requests WHERE request_id=? AND status='SENT' AND otp_hash=? AND otp_attempts=? AND updated_at=?)"
-      ).bind(row.request_id, "REVIEW_CODE_REJECTED", JSON.stringify({ attempt: attempts + 1 }), at, row.request_id, row.otp_hash, attempts + 1, at),
+        "SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM company_confirmation_requests WHERE request_id=? AND status='SENT' AND otp_hash=? AND otp_attempts=? AND updated_at=?) " +
+        "UNION ALL SELECT NULL,'REVIEW_CODE_REJECTED','{}',? WHERE NOT EXISTS (SELECT 1 FROM company_confirmation_requests WHERE request_id=? AND status='SENT' AND otp_hash=? AND otp_attempts=? AND updated_at=?)"
+      ).bind(row.request_id, "REVIEW_CODE_REJECTED", JSON.stringify({ attempt: attempts + 1 }), at, row.request_id, row.otp_hash, attempts + 1, at, at, row.request_id, row.otp_hash, attempts + 1, at),
     ]);
     if (Number(failed?.[0]?.meta?.changes || 0) === 1 && Number(failed?.[1]?.meta?.changes || 0) !== 1) {
       throw new ApiError(503, "AUDIT_WRITE_FAILED", "The rejected-code attempt could not be recorded safely.");
@@ -413,8 +416,9 @@ async function submitResponse(env, payload) {
       .bind(responseJson, at, at, row.request_id, row.otp_hash, at),
     db.prepare(
       "INSERT INTO company_confirmation_events(request_id,event_type,payload_json,occurred_at) " +
-      "SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM company_confirmation_requests WHERE request_id=? AND status='RESPONSE_RECEIVED_UNVERIFIED' AND response_json=? AND response_at=? AND updated_at=?)"
-    ).bind(row.request_id, "RESPONSE_RECEIVED_UNVERIFIED", eventPayload, at, row.request_id, responseJson, at, at),
+      "SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM company_confirmation_requests WHERE request_id=? AND status='RESPONSE_RECEIVED_UNVERIFIED' AND response_json=? AND response_at=? AND updated_at=?) " +
+      "UNION ALL SELECT NULL,'RESPONSE_RECEIVED_UNVERIFIED','{}',? WHERE NOT EXISTS (SELECT 1 FROM company_confirmation_requests WHERE request_id=? AND status='RESPONSE_RECEIVED_UNVERIFIED' AND response_json=? AND response_at=? AND updated_at=?)"
+    ).bind(row.request_id, "RESPONSE_RECEIVED_UNVERIFIED", eventPayload, at, row.request_id, responseJson, at, at, at, row.request_id, responseJson, at, at),
   ]);
   if (Number(updated?.[0]?.meta?.changes || 0) !== 1) {
     throw new ApiError(409, "RESPONSE_ALREADY_SUBMITTED", "The invitation changed while this response was being submitted. Reload the invitation and try again.");
@@ -500,8 +504,9 @@ async function createOtpTestInvitation(request, env) {
         .bind(failedAt, requestId),
       db.prepare(
         "INSERT INTO company_confirmation_events(request_id,event_type,payload_json,occurred_at) " +
-        "SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM company_confirmation_requests WHERE request_id=? AND status='DELIVERY_FAILED' AND updated_at=?)"
-      ).bind(requestId, "SYNTHETIC_OTP_TEST_LINK_DELIVERY_FAILED", failurePayload, failedAt, requestId, failedAt),
+        "SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM company_confirmation_requests WHERE request_id=? AND status='DELIVERY_FAILED' AND updated_at=?) " +
+        "UNION ALL SELECT NULL,'SYNTHETIC_OTP_TEST_LINK_DELIVERY_FAILED','{}',? WHERE NOT EXISTS (SELECT 1 FROM company_confirmation_requests WHERE request_id=? AND status='DELIVERY_FAILED' AND updated_at=?)"
+      ).bind(requestId, "SYNTHETIC_OTP_TEST_LINK_DELIVERY_FAILED", failurePayload, failedAt, requestId, failedAt, failedAt, requestId, failedAt),
     ]);
     throw error;
   }
