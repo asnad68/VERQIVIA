@@ -1194,6 +1194,21 @@ async function orgRateLimit(request, env, scope, subject, maximum, windowSeconds
   }
 }
 
+async function maybeCleanupExpiredOrganizationArtifacts(db, pepper, now = nowIso()) {
+  // Claim the cleanup window atomically so concurrent requests do not each run
+  // six data-changing cleanup statements. This is opportunistic cleanup only.
+  const cleanupKey = await hashHex(pepper + "|verqivia-org-cleanup-global");
+  const staleBefore = new Date(Date.parse(now) - 6 * 60 * 60 * 1000).toISOString();
+  const claim = await db.prepare(
+    "INSERT INTO verqivia_org_rate_limits(bucket_key,window_started_at,request_count) VALUES(?,?,0) " +
+    "ON CONFLICT(bucket_key) DO UPDATE SET window_started_at=excluded.window_started_at " +
+    "WHERE verqivia_org_rate_limits.window_started_at <= ?"
+  ).bind(cleanupKey, now, staleBefore).run();
+  if (Number(claim?.meta?.changes || 0) === 1) {
+    await cleanupExpiredOrganizationArtifacts(db, now);
+  }
+}
+
 async function cleanupExpiredOrganizationArtifacts(db, now = nowIso()) {
   // Retention of short-lived security artifacts is bounded, while durable identity
   // and audit history is not deleted by this helper. These are technical TTLs,
@@ -1948,7 +1963,10 @@ async function handleOrganizationApi(request, env, parts) {
     if (ORG_PUBLIC_MUTATION_PATHS.has(path)) {
       // A caller-controlled email/domain is not enough as the only throttling key.
       await orgRateLimit(request, env, "org-public-mutations", "all-public-write-routes", 60, 3600);
-      await cleanupExpiredOrganizationArtifacts(database(env));
+      await maybeCleanupExpiredOrganizationArtifacts(
+        database(env),
+        String(env.NOTHING_COMPANY_REVIEW_SECRET || "")
+      );
     }
     const payload = await readJson(request);
     if (path === "registration/start") return { data: await organizationRegistrationStart(request, env, payload) };
