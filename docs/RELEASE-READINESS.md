@@ -110,3 +110,22 @@ VERQIVIA is an experimental verification-layer project, not a government registr
 - The current GitHub Pages static host cannot enforce all production HTTP response headers through meta CSP. A response-header-capable production hosting/gateway layer is still needed for those controls.
 - No independent penetration test, ASVS assessment, cryptographic key-custody review or human WCAG 2.2 AA audit has been performed.
 - The verqivia.ir custom-domain mapping is not certified by the repository deployment result alone; GitHub Pages settings and DNS must be verified separately.
+
+
+## Production-completion roadmap — 25 December 2026
+
+The nine outstanding workstreams have been promoted to a formal, evidence-driven completion plan:
+
+1. Live D1 export and restore into a separate recovery database.
+2. Cloudflare configuration backup, including resolution of the previously observed HTTP 403.
+3. Responsible legal entity/data controller, privacy contact, lawful-basis assessment, retention and deletion controls.
+4. Independent security assessment and penetration test.
+5. Continuous external monitoring, durable outage history and tested automatic alerts.
+6. Production OIDC/SSO with strict token validation and organization-level authorization.
+7. External verification of GitHub Pages custom-domain and DNS configuration for `verqivia.ir`.
+8. A voluntary, written-consent pilot with one real organization and independent authority review.
+9. End-to-end migration of the primary proof-signature path to a standardized post-quantum profile, while preserving legacy proof verification.
+
+All nine remain open; the detailed acceptance criteria and dependencies are in [PRODUCTION-COMPLETION-ROADMAP.md](PRODUCTION-COMPLETION-ROADMAP.md). The master [ROADMAP.md](ROADMAP.md) now tracks them as Phase 8. In particular, existing backup utilities and CI tests do not count as a live D1 recovery drill; experimental ML-DSA code does not count as a production post-quantum migration; browser-side status checks do not count as continuous monitoring.
+
+**Release decision:** VERQIVIA remains a controlled pilot / experimental verification infrastructure. Do not describe it as fully production-ready until the required evidence for all nine gates has been reviewed and recorded. Payment and wallet functionality remain disabled.
