@@ -10,12 +10,21 @@ class MemoryD1 {
   constructor(row) {
     this.row = structuredClone(row);
     this.events = [];
+    this.failEventInsert = false;
   }
 
   async batch(statements) {
-    const results = [];
-    for (const statement of statements) results.push(await statement.run());
-    return results;
+    const rowBefore = structuredClone(this.row);
+    const eventsBefore = this.events.length;
+    try {
+      const results = [];
+      for (const statement of statements) results.push(await statement.run());
+      return results;
+    } catch (error) {
+      this.row = rowBefore;
+      this.events.length = eventsBefore;
+      throw error;
+    }
   }
 
   prepare(sql) {
@@ -88,6 +97,7 @@ class MemoryD1 {
         }
 
         if (statement.startsWith("INSERT INTO company_confirmation_events")) {
+          if (db.failEventInsert) throw new Error("synthetic event-table failure");
           db.events.push({ sql: statement, params: p });
           return { meta: { changes: 1 } };
         }
@@ -135,6 +145,39 @@ function postJson(path, payload) {
     body: JSON.stringify(payload),
   });
 }
+
+test("OTP state change rolls back when its audit event cannot be inserted", async () => {
+  const seed = await makeSeededRequest();
+  const DB = new MemoryD1(seed);
+  DB.failEventInsert = true;
+  const env = {
+    DB,
+    RESEND_API_KEY: "re_test_only_not_a_real_key",
+    NOTHING_EMAIL_FROM: "VERQIVIA <notifications@mail.verqivia.ir>",
+    NOTHING_COMPANY_REVIEW_SECRET: REVIEW_SECRET,
+  };
+  let providerCalls = 0;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => {
+    providerCalls += 1;
+    return new Response(JSON.stringify({ id: "should-not-be-sent" }), { status: 200 });
+  };
+  try {
+    const response = await handleRequest(postJson("/v1/company-review/send-code", {
+      request_id: REQUEST_ID,
+      token: INVITATION_TOKEN,
+      reviewer_email: "reviewer@example.com",
+    }), env);
+    assert.equal(response.status, 503);
+    assert.equal(DB.row.otp_hash, null);
+    assert.equal(DB.row.otp_expires_at, null);
+    assert.equal(DB.row.otp_send_count, 0);
+    assert.equal(DB.events.length, 0);
+    assert.equal(providerCalls, 0, "the email must not be sent before the OTP state and event are committed");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
 
 test("company review OTP: rejects another email domain, sends a hashed 10-minute code, validates once, and records an unverified response", async () => {
   const seed = await makeSeededRequest();
