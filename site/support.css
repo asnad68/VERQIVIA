@@ -1,0 +1,22 @@
+.support-status{max-width:760px;margin:26px 0 18px;padding:15px 18px;border:1px solid var(--line);border-radius:14px;background:rgba(255,255,255,.62);color:var(--ink)}
+.support-hero-actions{flex-wrap:wrap;margin-top:22px}
+.support-feature{min-width:0}
+.support-request-section{padding-bottom:72px}
+.support-request-lead{font-size:1rem;margin:10px 0 0}
+.support-form-panel{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(260px,.7fr);gap:26px;padding:26px;background:var(--panel);border:1px solid var(--line);border-radius:20px;box-shadow:var(--shadow)}
+.support-form{display:grid;gap:16px;min-width:0}
+.support-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}
+.support-field{display:grid;gap:7px;min-width:0}
+.support-field label{font-size:.87rem;font-weight:750}
+.support-field input,.support-field select,.support-field textarea{width:100%;min-width:0;border:1px solid var(--line);border-radius:10px;padding:12px 13px;background:#fff;color:var(--ink);font:inherit}
+.support-field textarea{resize:vertical}
+.support-field input:focus,.support-field select:focus,.support-field textarea:focus{outline:2px solid rgba(0,0,0,.15);outline-offset:1px}
+.support-consent{display:flex;align-items:flex-start;gap:10px;color:var(--muted);font-size:.87rem;line-height:1.5}
+.support-consent input{flex:0 0 18px;min-width:18px;width:18px;height:18px;margin:3px 0 0;accent-color:var(--ink)}
+.support-form-actions{display:flex;flex-wrap:wrap;gap:10px}
+.support-form-actions button:disabled{opacity:.45;cursor:not-allowed}
+.support-preview-wrap{min-width:0}
+.support-preview{margin:10px 0 0;padding:16px;min-height:260px;max-height:520px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;border-radius:12px;background:#111;color:#fff;font:.82rem/1.55 "SFMono-Regular",Consolas,monospace}
+.support-next-step{max-width:860px;margin-top:14px}
+@media(max-width:820px){.support-form-panel{grid-template-columns:1fr}}
+@media(max-width:560px){.support-form-grid{grid-template-columns:1fr}.support-form-panel{padding:18px}.support-form-actions>*{width:100%;text-align:center}}

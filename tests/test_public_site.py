@@ -43,6 +43,37 @@ class PublicSiteSmokeTests(unittest.TestCase):
         self.assertNotIn("fetch(", script)
         self.assertNotIn("XMLHttpRequest", script)
 
+
+    def test_core_public_pages_link_to_support(self) -> None:
+        for name in ("index.html", "commercial.html", "pilot.html"):
+            page = self.read(name)
+            self.assertIn('href="./support.html"', page, name)
+
+    def test_support_page_explains_its_non_transactional_scope(self) -> None:
+        page = self.read("support.html")
+        self.assertIn("experimental prototype", page.lower())
+        self.assertIn("not currently accepting donations", page.lower())
+        self.assertIn("not an offer of investment", page.lower())
+        self.assertIn("does not send", page.lower())
+        self.assertIn("sponsorship", page.lower())
+        self.assertIn('id="support-interest-form"', page)
+
+    def test_support_request_builder_is_local_only(self) -> None:
+        script = self.read("support.js")
+        self.assertNotIn("fetch(", script)
+        self.assertNotIn("XMLHttpRequest", script)
+        self.assertNotIn("localStorage", script)
+        self.assertNotIn("sessionStorage", script)
+        self.assertIn("URL.createObjectURL", script)
+        self.assertIn("VERQIVIA_SPONSORSHIP_ENQUIRY_DRAFT_V1", script)
+
+    def test_sitemap_includes_support(self) -> None:
+        sitemap = self.read("sitemap.xml")
+        self.assertIn(
+            "https://asnad68.github.io/VERQIVIA/support.html",
+            sitemap,
+        )
+
     def test_all_public_html_pages_have_complete_document_shell(self) -> None:
         html_files = sorted(SITE.glob("*.html"))
         self.assertTrue(html_files)
