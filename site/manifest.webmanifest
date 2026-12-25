@@ -1,0 +1,33 @@
+{
+  "id": "./",
+  "name": "VERQIVIA — Business Identity Verification",
+  "short_name": "VERQIVIA",
+  "description": "Inspect business identity claims, evidence, status and freshness.",
+  "lang": "en",
+  "start_url": "./?source=pwa",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f5f4f0",
+  "theme_color": "#171717",
+  "prefer_related_applications": false,
+  "icons": [
+    {
+      "src": "./assets/verqivia-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./assets/verqivia-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./assets/verqivia-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ]
+}

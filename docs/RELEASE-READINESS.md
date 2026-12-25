@@ -5,6 +5,7 @@
 ## Deployment snapshot (last checked: 23 December 2026)
 
 - **Public website:** GitHub Pages deploy run [#147](https://github.com/asnad68/VERQIVIA/actions/runs/51423683902) completed successfully at the Verify Web update that distinguishes the live synthetic fixture from public-source research.
+- **Mobile PWA foundation:** manifest and generated 192/512 PNG icons, install guidance, and a network-only navigation policy with an offline notice are now in the repository. Automated deployment and real-device installation checks remain pending; dynamic verification records are deliberately not cached.
 - **Verify Web:** the public verifier now reads identities and supporting records from the Cloudflare Worker API rather than relying only on static identity JSON. It still keeps the SpaceX research record separate from the signed synthetic fixture.
 - **Persistent identity API:** the Worker now serves public read routes for identities, verification events, evidence, exact procedure versions, cryptographic proofs and Portable Verification Profiles. The API contract and write boundary are documented in [CLOUDFLARE-IDENTITY-API.md](CLOUDFLARE-IDENTITY-API.md).
 - **D1 persistence:** migration `0002_identity_api.sql` creates identity, audit, evidence, procedure, event, proof and issuer-registry tables. Worker deployment run [#22](https://github.com/asnad68/VERQIVIA/actions/runs/51423576609) applied the migration, deployed the Worker, passed readiness/CORS/admin checks, and seeded both public demo records.

@@ -5,6 +5,7 @@ on:
     branches: ["main"]
     paths:
       - "site/**"
+      - "scripts/build_pwa_icons.py"
       - ".github/workflows/deploy-pages.yml"
   workflow_dispatch:
 
@@ -23,6 +24,14 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+
+      - name: Set up Python for PWA icon generation
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Generate PWA icon assets
+        run: python scripts/build_pwa_icons.py --output-dir site/assets
 
       - name: Setup Pages
         uses: actions/configure-pages@v5

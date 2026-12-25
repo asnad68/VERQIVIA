@@ -1,0 +1,42 @@
+.pwa-install-wrap {
+  max-width: 1180px;
+  margin: 0 auto 12px;
+  padding: 0 24px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 10px;
+}
+.pwa-install-button {
+  appearance: none;
+  border: 1px solid #171717;
+  border-radius: 999px;
+  padding: 10px 15px;
+  min-height: 42px;
+  background: #171717;
+  color: #fff;
+  font: inherit;
+  font-size: .88rem;
+  font-weight: 750;
+  cursor: pointer;
+}
+.pwa-install-button:hover { background: #343434; }
+.pwa-install-button:focus-visible { outline: 3px solid #66c69a; outline-offset: 3px; }
+.pwa-install-button:disabled { opacity: .7; cursor: default; }
+.pwa-install-note {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--muted, #696969);
+  text-align: right;
+  font-size: .86rem;
+}
+.pwa-install-note[hidden] { display: none !important; }
+@media (max-width: 640px) {
+  .pwa-install-wrap { justify-content: flex-start; padding: 0 20px; }
+  .pwa-install-note { text-align: left; }
+  .pwa-install-button { min-height: 44px; }
+}
+@media (display-mode: standalone) {
+  .pwa-install-wrap { display: none !important; }
+}

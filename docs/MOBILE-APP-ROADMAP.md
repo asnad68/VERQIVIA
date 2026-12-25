@@ -5,7 +5,7 @@
 
 ## Current repository state
 
-The current user interface is a responsive HTML/CSS/JavaScript website hosted on GitHub Pages. The repository has no native Android/iOS project, no Expo/React Native app, and no PWA manifest or service-worker scaffold yet. The public verification UI and existing read API are the best starting point; they should not be duplicated unnecessarily.
+The current user interface is a responsive HTML/CSS/JavaScript website hosted on GitHub Pages. The PWA foundation is now added: a manifest, standards-sized generated PNG icons, an app-install guidance button on the home and verification pages, and a service worker with a network-only navigation policy and a clearly labelled offline fallback. It deliberately does not cache HTML pages, JSON records, or API responses. The foundation still requires successful public deployment and testing on real Android and iPhone devices. There is no separate native Android/iOS codebase yet.
 
 ## Why mobile matters
 
@@ -21,7 +21,9 @@ The core VERQIVIA use case is to inspect a business identity and specific verifi
 
 ## Phase 2 — Installable PWA
 
-Add a small, standards-based PWA to the existing site:
+**Implementation status:** PWA foundation added; verify successful GitHub Pages deployment and real-device installation before calling it complete.
+
+The implementation includes:
 - site/manifest.webmanifest with application name, theme/background colors, start URL and display mode;
 - properly sized project-owned icons;
 - a service worker with a safe offline fallback for the shell only;
@@ -81,4 +83,4 @@ Official technical background: https://docs.expo.dev/get-started/create-a-projec
 
 ## Next decision gate
 
-Do not start a parallel native Android/iOS codebase yet. First implement and test the PWA foundation after confirming the security and URL-scope details, then use real pilot feedback to decide whether a native app has enough value to justify its maintenance and distribution costs.
+Confirm that GitHub Actions tests and the published-site smoke test succeed, then test installation and the offline warning on a real Android device and an iPhone. Do not start a parallel native Android/iOS codebase until pilot feedback shows a concrete need.

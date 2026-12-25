@@ -34,6 +34,8 @@ jobs:
           node --check tests/test_portal_draft.js
           node --check tests/test_portal_auth.js
           node --check site/assets/app.js
+          node --check site/assets/pwa-register.js
+          node --check site/service-worker.js
           node --check site/organization.js
           node --check site/assets/company-confirmation.js
           node --check site/assets/company-review.js
@@ -82,6 +84,9 @@ jobs:
         run: python -m compileall -q src scripts tests
       - name: Run repository preflight
         run: python scripts/preflight.py
+
+      - name: Generate PWA icons for local asset tests
+        run: python scripts/build_pwa_icons.py --output-dir site/assets
       - name: Run authenticated pilot API contract tests
         run: python -m unittest tests.test_pilot_api -v
       - name: Run unit tests
