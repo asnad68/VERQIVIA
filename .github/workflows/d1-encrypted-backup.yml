@@ -21,7 +21,7 @@ jobs:
       VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE }}
     steps:
       - name: Check out repository configuration
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python for authenticated backup encryption
         uses: actions/setup-python@v7
