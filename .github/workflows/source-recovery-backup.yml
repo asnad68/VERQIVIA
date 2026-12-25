@@ -80,7 +80,7 @@ jobs:
           ls -lh VERQIVIA-complete-backup.zip VERQIVIA-complete-backup.zip.sha256
 
       - name: Upload the backup artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: verqivia-complete-recovery-backup
           path: |
