@@ -78,6 +78,29 @@ function request(path, method = "POST", payload = {}, origin = "https://verqivia
   });
 }
 
+test("organization public write routes enforce a per-IP global limit across caller-controlled emails and domains", async () => {
+  const DB = new OrgD1();
+  const env = {
+    DB,
+    NOTHING_COMPANY_REVIEW_SECRET: "test-secret-with-more-than-thirty-two-characters",
+    NOTHING_ORG_SELF_SERVICE_ENABLED: "true"
+  };
+  let lastResponse;
+  for (let index = 0; index < 61; index += 1) {
+    const domain = "company" + index + ".example.com";
+    lastResponse = await handleRequest(request("/v1/organization/registration/start", "POST", {
+      organization_name: "Example Company " + index,
+      domain,
+      owner_name: "Example Owner",
+      owner_email: "owner@" + domain
+    }), env);
+    if (index < 60) assert.equal(lastResponse.status, 200);
+  }
+  assert.equal(lastResponse.status, 429);
+  assert.equal((await lastResponse.json()).code, "ORGANIZATION_RATE_LIMITED");
+  assert.equal(DB.organizations.size, 60);
+});
+
 test("organization registration rejects public mailbox provider domains", async () => {
   const response = await handleRequest(request("/v1/organization/registration/start", "POST", {
     organization_name: "Example",
