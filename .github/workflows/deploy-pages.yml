@@ -19,7 +19,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  quality:
+    name: Full test suite before Pages deployment
+    uses: ./.github/workflows/test.yml
+    permissions:
+      contents: read
+
   build:
+    needs: quality
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
