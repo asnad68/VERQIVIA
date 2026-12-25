@@ -31,12 +31,9 @@ class PublicSiteSmokeTests(unittest.TestCase):
             page = self.read(name)
             self.assertIn('href="./portal.html"', page, name)
 
-    def test_sitemap_includes_portal(self) -> None:
+    def test_sitemap_excludes_private_portal(self) -> None:
         sitemap = self.read("sitemap.xml")
-        self.assertIn(
-            "https://asnad68.github.io/VERQIVIA/portal.html",
-            sitemap,
-        )
+        self.assertNotIn("https://asnad68.github.io/VERQIVIA/portal.html", sitemap)
 
     def test_portal_js_contains_no_external_network_call(self) -> None:
         script = self.read("portal.js")
@@ -114,7 +111,7 @@ class PublicSiteSmokeTests(unittest.TestCase):
                 self.assertIsNotNone(match)
                 csp = match.group(1)
                 self.assertIn("connect-src 'self' " + worker, csp)
-                self.assertNotIn("connect-src 'self' https:", csp)
+                self.assertNotIn("connect-src 'self' https:;", csp)
                 self.assertNotIn("frame-ancestors", csp)
                 self.assertIn("base-uri 'self'", csp)
                 self.assertIn("object-src 'none'", csp)
