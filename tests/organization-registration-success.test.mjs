@@ -59,6 +59,13 @@ class OrganizationRegistrationD1 {
       async run() {
         const statement = this.sql.replace(/\s+/g, " ").trim();
         const p = this.params;
+        if (statement.startsWith("INSERT INTO verqivia_org_rate_limits") &&
+            statement.includes("window_started_at=excluded.window_started_at")) {
+          const old = db.rateLimits.get(p[0]);
+          if (old && old.window_started_at > p[2]) return { meta: { changes: 0 } };
+          db.rateLimits.set(p[0], { window_started_at: p[1], request_count: 0 });
+          return { meta: { changes: 1 } };
+        }
         if (statement.startsWith("INSERT INTO verqivia_org_rate_limits")) {
           const old = db.rateLimits.get(p[0]);
           const reset = old && old.window_started_at <= p[2];
