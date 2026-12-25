@@ -1659,9 +1659,9 @@ async function organizationLogout(request, env) {
       .bind(now, session.session_hash),
     db.prepare(
       "INSERT INTO verqivia_org_audit(organization_id,actor_user_id,action,target_id,details_json,occurred_at) " +
-      "SELECT ?,?,'USER_LOGOUT',?,'{}',? WHERE EXISTS " +
+      "SELECT ?,?,'USER_LOGOUT',?,'{}',? WHERE changes()=1 AND EXISTS " +
       "(SELECT 1 FROM verqivia_org_sessions WHERE session_hash=? AND revoked_at=?) " +
-      "UNION ALL SELECT NULL,NULL,'USER_LOGOUT',NULL,'{}',? WHERE NOT EXISTS " +
+      "UNION ALL SELECT NULL,NULL,'USER_LOGOUT',NULL,'{}',? WHERE changes()!=1 OR NOT EXISTS " +
       "(SELECT 1 FROM verqivia_org_sessions WHERE session_hash=? AND revoked_at=?)"
     ).bind(session.organization_id, session.user_id, session.user_id, now, session.session_hash, now, now, session.session_hash, now),
   ]);
@@ -1871,8 +1871,11 @@ async function organizationInviteAccept(request, env, payload) {
       .bind(now, sessionHash, challenge.challenge_id, now),
     db.prepare("UPDATE verqivia_org_invitations SET status='ACCEPTED',accepted_at=? WHERE invitation_id=? AND status='PENDING' AND expires_at>? AND EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=? AND redeemed_by_session_hash=?)")
       .bind(now, invite.invitation_id, now, challenge.challenge_id, now, sessionHash),
-    db.prepare("INSERT INTO verqivia_org_users(user_id,organization_id,email,display_name,role,status,created_at,updated_at) SELECT ?,?,?,?,?, 'ACTIVE',?,? WHERE EXISTS (SELECT 1 FROM verqivia_org_invitations WHERE invitation_id=? AND status='ACCEPTED' AND accepted_at=?)")
-      .bind(userId, invite.organization_id, invite.email, displayName, invite.role, now, now, invite.invitation_id, now),
+    db.prepare(
+      "INSERT INTO verqivia_org_users(user_id,organization_id,email,display_name,role,status,created_at,updated_at) " +
+      "SELECT ?,?,?,?,?, 'ACTIVE',?,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM verqivia_org_invitations WHERE invitation_id=? AND status='ACCEPTED' AND accepted_at=?) " +
+      "UNION ALL SELECT NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL WHERE changes()!=1 OR NOT EXISTS (SELECT 1 FROM verqivia_org_invitations WHERE invitation_id=? AND status='ACCEPTED' AND accepted_at=?)"
+    ).bind(userId, invite.organization_id, invite.email, displayName, invite.role, now, now, invite.invitation_id, now, invite.invitation_id, now),
     db.prepare(
       "INSERT INTO verqivia_org_sessions(session_hash,user_id,organization_id,expires_at,created_at,last_seen_at,revoked_at) " +
       "SELECT ?,?,?,?,?,?,NULL WHERE EXISTS (SELECT 1 FROM verqivia_org_users WHERE user_id=?) " +
@@ -1914,9 +1917,9 @@ async function organizationUserRoleChange(request, env, payload) {
       .bind(role, now, session.organization_id, targetUserId, target.role),
     db.prepare(
       "INSERT INTO verqivia_org_audit(organization_id,actor_user_id,action,target_id,details_json,occurred_at) " +
-      "SELECT ?,?,'USER_ROLE_CHANGED',?,?,? WHERE EXISTS " +
+      "SELECT ?,?,'USER_ROLE_CHANGED',?,?,? WHERE changes()=1 AND EXISTS " +
       "(SELECT 1 FROM verqivia_org_users WHERE organization_id=? AND user_id=? AND status='ACTIVE' AND role=? AND updated_at=?) " +
-      "UNION ALL SELECT NULL,NULL,'USER_ROLE_CHANGED',NULL,'{}',? WHERE NOT EXISTS " +
+      "UNION ALL SELECT NULL,NULL,'USER_ROLE_CHANGED',NULL,'{}',? WHERE changes()!=1 OR NOT EXISTS " +
       "(SELECT 1 FROM verqivia_org_users WHERE organization_id=? AND user_id=? AND status='ACTIVE' AND role=? AND updated_at=?)"
     ).bind(session.organization_id, session.user_id, targetUserId, details, now, session.organization_id, targetUserId, role, now, now, session.organization_id, targetUserId, role, now),
   ]);
@@ -1938,19 +1941,19 @@ async function organizationUserRevoke(request, env, payload) {
   const now = nowIso();
   const details = canonicalJson({ role: target.role });
   const results = await db.batch([
-    db.prepare("UPDATE verqivia_org_users SET status='REVOKED',updated_at=? WHERE organization_id=? AND user_id=? AND status='ACTIVE' AND role=?")
-      .bind(now, session.organization_id, targetUserId, target.role),
     db.prepare("UPDATE verqivia_org_sessions SET revoked_at=? WHERE organization_id=? AND user_id=? AND revoked_at IS NULL")
       .bind(now, session.organization_id, targetUserId),
+    db.prepare("UPDATE verqivia_org_users SET status='REVOKED',updated_at=? WHERE organization_id=? AND user_id=? AND status='ACTIVE' AND role=?")
+      .bind(now, session.organization_id, targetUserId, target.role),
     db.prepare(
       "INSERT INTO verqivia_org_audit(organization_id,actor_user_id,action,target_id,details_json,occurred_at) " +
-      "SELECT ?,?,'USER_REVOKED',?,?,? WHERE EXISTS " +
+      "SELECT ?,?,'USER_REVOKED',?,?,? WHERE changes()=1 AND EXISTS " +
       "(SELECT 1 FROM verqivia_org_users WHERE organization_id=? AND user_id=? AND status='REVOKED' AND updated_at=?) " +
-      "UNION ALL SELECT NULL,NULL,'USER_REVOKED',NULL,'{}',? WHERE NOT EXISTS " +
+      "UNION ALL SELECT NULL,NULL,'USER_REVOKED',NULL,'{}',? WHERE changes()!=1 OR NOT EXISTS " +
       "(SELECT 1 FROM verqivia_org_users WHERE organization_id=? AND user_id=? AND status='REVOKED' AND updated_at=?)"
     ).bind(session.organization_id, session.user_id, targetUserId, details, now, session.organization_id, targetUserId, now, now, session.organization_id, targetUserId, now),
   ]);
-  if (Number(results?.[0]?.meta?.changes || 0) !== 1 || Number(results?.[2]?.meta?.changes || 0) !== 1) {
+  if (Number(results?.[1]?.meta?.changes || 0) !== 1 || Number(results?.[2]?.meta?.changes || 0) !== 1) {
     throw new ApiError(409, "ORGANIZATION_USER_CHANGED", "The member changed before revocation could be audited. Reload the member list.");
   }
   return { status: "user_revoked", user_id: targetUserId };
