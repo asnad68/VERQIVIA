@@ -1121,6 +1121,19 @@ const ORG_FREE_MAIL_DOMAINS = new Set([
   "tutanota.com","zoho.com","hey.com","qq.com","163.com","126.com"
 ]);
 
+export function organizationInvitationUrl(siteOrigin, invitationId, token) {
+  let base;
+  try { base = new URL(String(siteOrigin || "").trim()); }
+  catch { throw new ApiError(503, "PUBLIC_SITE_NOT_CONFIGURED", "The public organization workspace URL is not configured."); }
+  if (base.protocol !== "https:" || !base.hostname || base.username || base.password || base.search || base.hash) {
+    throw new ApiError(503, "PUBLIC_SITE_NOT_CONFIGURED", "The public organization workspace must use a configured HTTPS origin/path.");
+  }
+  base.pathname = base.pathname.endsWith("/") ? base.pathname : base.pathname + "/";
+  const target = new URL("organization.html", base);
+  target.hash = "invite=" + encodeURIComponent(String(invitationId)) + "&token=" + encodeURIComponent(String(token));
+  return target.toString();
+}
+
 function organizationDomain(value) {
   const domain = normalizeDomain(value);
   if (ORG_FREE_MAIL_DOMAINS.has(domain) || domain === "localhost" || domain.endsWith(".localhost")) {
@@ -1715,16 +1728,7 @@ async function organizationInviteCreate(request, env, payload) {
   const tokenHash = await hashHex(token);
   const now = nowIso();
   const expiresAt = plusDays(now, 3);
-  let origin;
-  try { origin = new URL(String(env.NOTHING_PUBLIC_SITE_ORIGIN || "").trim()); }
-  catch { throw new ApiError(503, "PUBLIC_SITE_NOT_CONFIGURED", "The public organization workspace URL is not configured."); }
-  if (origin.protocol !== "https:" || !origin.hostname || origin.username || origin.password || origin.search || origin.hash) {
-    throw new ApiError(503, "PUBLIC_SITE_NOT_CONFIGURED", "The public organization workspace must use a configured HTTPS origin/path.");
-  }
-  origin.pathname = origin.pathname.endsWith("/") ? origin.pathname : origin.pathname + "/";
-  const inviteTarget = new URL("organization.html", origin);
-  inviteTarget.hash = "invite=" + encodeURIComponent(invitationId) + "&token=" + encodeURIComponent(token);
-  const inviteUrl = inviteTarget.toString();
+  const inviteUrl = organizationInvitationUrl(env.NOTHING_PUBLIC_SITE_ORIGIN, invitationId, token);
   const textBody = "You have been invited to the VERQIVIA organization workspace for " + session.organization_name + ".\n\nOpen this private invitation link: " + inviteUrl + "\n\nThe link expires in 3 days. You must verify access to this organization's email domain with a separate one-time code. The role offered is " + role + ".";
   const htmlBody = "<p>You have been invited to the VERQIVIA organization workspace for <strong>" + htmlEscape(session.organization_name) + "</strong>.</p><p><a href=\"" + htmlEscape(inviteUrl) + "\">Open private invitation</a></p><p>The link expires in 3 days. You must verify access to this organization's email domain with a separate one-time code. Role: <strong>" + htmlEscape(role) + "</strong>.</p>";
   const inviteAudit = canonicalJson({ email_hint: maskOrganizationEmail(email), role });
