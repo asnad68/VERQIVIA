@@ -67,7 +67,9 @@
   <section class="principles shell status-principles">
     <div><div class="eyebrow">IMPORTANT LIMIT</div><h2>A live check is not an uptime guarantee.</h2></div>
     <div>
-      <p>This page performs browser-side, read-only checks. It does not publish an uptime percentage, service-level agreement, incident history or independent security certification. A failed check may also be caused by a local connection, browser or origin restriction.</p>
+      <p>This page performs browser-side, read-only checks. Separately, a scheduled external workflow checks the deployed Worker readiness endpoint and the synthetic demo profile every six hours. Failed checks are recorded in GitHub Actions and create or update an incident issue; a later successful check records recovery and closes that issue. This is periodic monitoring, not 24/7 monitoring.</p>
+      <p>VERQIVIA does not publish a contractual uptime percentage, service-level agreement or independent security certification. A failed browser-side check may also be caused by a local connection, browser or origin restriction.</p>
+      <p><a href="https://github.com/asnad68/VERQIVIA/actions/workflows/free-backend-health.yml" rel="noreferrer">Scheduled health-check history</a> · <a href="https://github.com/asnad68/VERQIVIA/issues?q=is%3Aissue+%22VERQIVIA+automated+service+health+alert%22" rel="noreferrer">Health incident history</a></p>
       <p>The profile check reads only the synthetic demonstration record <code>NTH-000001</code>. It does not represent a company-issued record.</p>
       <p><a href="https://github.com/asnad68/VERQIVIA/actions/workflows/deploy-pages.yml" rel="noreferrer">Website deployment history</a> · <a href="https://github.com/asnad68/VERQIVIA/actions/workflows/deploy-cloudflare-company-review.yml" rel="noreferrer">API deployment history</a> · <a href="./security.html">Security information</a></p>
     </div>
