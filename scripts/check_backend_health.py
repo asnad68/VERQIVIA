@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check VERQIVIA readiness with bounded retries for a Render Free cold start."""
+"""Check VERQIVIA Worker readiness and the canonical synthetic identity profile."""
 
 from __future__ import annotations
 
@@ -10,6 +10,9 @@ import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
+
+DEMO_ID = "NTH-000001"
+PROFILE_TYPE = "VERQIVIA-PORTABLE-VERIFICATION-PROFILE"
 
 
 def normalize_origin(value: str) -> str:
@@ -56,16 +59,32 @@ def response_is_ready(status_code: int, payload: object) -> tuple[bool, str]:
     return True, "READY"
 
 
+def response_is_demo_profile(status_code: int, payload: object) -> tuple[bool, str]:
+    """Require the exact expected synthetic record, not just an HTTP 200."""
+    if not 200 <= status_code < 300:
+        return False, f"PROFILE_HTTP_{status_code}"
+    if not isinstance(payload, dict):
+        return False, "PROFILE_INVALID_JSON_SHAPE"
+    profile = payload.get("data")
+    if not isinstance(profile, dict):
+        return False, "PROFILE_MISSING_DATA"
+    if profile.get("verqivia_id") != DEMO_ID:
+        return False, "PROFILE_ID_MISMATCH"
+    if profile.get("profile_type") != PROFILE_TYPE:
+        return False, "PROFILE_TYPE_MISMATCH"
+    return True, "PROFILE_OK"
+
+
 def check_readiness(
     origin: str,
     *,
-    max_attempts: int = 18,
-    interval_seconds: float = 8.0,
+    max_attempts: int = 3,
+    interval_seconds: float = 5.0,
     timeout_seconds: float = 8.0,
     opener=None,
     sleep=None,
 ) -> tuple[bool, str, int]:
-    """Call /readyz; retry temporary cold-start and database readiness failures."""
+    """Check /readyz with bounded retries for a transient provider/network issue."""
     normalized_origin = normalize_origin(origin)
     endpoint = normalized_origin + "/readyz"
     open_url = opener or urlopen
@@ -77,7 +96,7 @@ def check_readiness(
             endpoint,
             headers={
                 "Accept": "application/json",
-                "User-Agent": "VERQIVIA-HealthCheck/1.0",
+                "User-Agent": "VERQIVIA-HealthCheck/2.0",
             },
             method="GET",
         )
@@ -104,31 +123,78 @@ def check_readiness(
     return False, last_reason, max_attempts
 
 
+def check_demo_profile(
+    origin: str,
+    *,
+    timeout_seconds: float = 8.0,
+    opener=None,
+) -> tuple[bool, str]:
+    """Read the fixed synthetic profile and validate its identifier/type."""
+    normalized_origin = normalize_origin(origin)
+    endpoint = f"{normalized_origin}/v1/identity/{DEMO_ID}/profile"
+    open_url = opener or urlopen
+    request = Request(
+        endpoint,
+        headers={
+            "Accept": "application/json",
+            "Cache-Control": "no-store",
+            "User-Agent": "VERQIVIA-HealthCheck/2.0",
+        },
+        method="GET",
+    )
+    try:
+        with open_url(request, timeout=timeout_seconds) as response:
+            status_code = int(getattr(response, "status", response.getcode()))
+            raw_body = response.read(131072)
+        try:
+            payload = json.loads(raw_body.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            return False, "PROFILE_INVALID_JSON"
+        return response_is_demo_profile(status_code, payload)
+    except HTTPError as exc:
+        return False, f"PROFILE_HTTP_{exc.code}"
+    except (URLError, TimeoutError, OSError):
+        return False, "PROFILE_NETWORK_ERROR"
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Check VERQIVIA backend readiness.")
-    parser.add_argument("--origin", default="", help="Bare HTTPS origin of the deployed enrollment gateway.")
-    parser.add_argument("--attempts", type=int, default=18)
-    parser.add_argument("--interval-seconds", type=float, default=8.0)
+    parser = argparse.ArgumentParser(
+        description="Check the deployed VERQIVIA API readiness and synthetic demo profile."
+    )
+    parser.add_argument(
+        "--origin",
+        default="https://verqivia-company-review.asnad-jajarm.workers.dev",
+        help="Bare HTTPS origin of the deployed VERQIVIA Worker API.",
+    )
+    parser.add_argument("--attempts", type=int, default=3)
+    parser.add_argument("--interval-seconds", type=float, default=5.0)
     args = parser.parse_args()
 
     try:
-        ready, reason, attempts = check_readiness(
-            args.origin,
-            max_attempts=max(1, min(args.attempts, 30)),
-            interval_seconds=max(0.0, min(args.interval_seconds, 30.0)),
+        origin = normalize_origin(args.origin)
+        ready, ready_reason, attempts = check_readiness(
+            origin,
+            max_attempts=max(1, min(args.attempts, 10)),
+            interval_seconds=max(0.0, min(args.interval_seconds, 15.0)),
         )
+        profile_ok, profile_reason = check_demo_profile(origin)
     except ValueError as exc:
         print(f"Configuration error: {exc}", file=sys.stderr)
         return 2
 
-    if ready:
-        print(f"VERQIVIA backend is ready; PostgreSQL is reachable (attempt {attempts}).")
+    if ready and profile_ok:
+        print(
+            "VERQIVIA Worker is ready and the expected synthetic identity profile is readable "
+            f"(readiness attempt {attempts})."
+        )
         return 0
 
-    print(
-        f"VERQIVIA backend readiness failed after {attempts} attempts ({reason}).",
-        file=sys.stderr,
-    )
+    failures = []
+    if not ready:
+        failures.append(f"readiness={ready_reason} after {attempts} attempt(s)")
+    if not profile_ok:
+        failures.append(f"synthetic_profile={profile_reason}")
+    print("VERQIVIA health check failed: " + "; ".join(failures), file=sys.stderr)
     return 1
 
 
