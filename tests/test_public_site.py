@@ -144,7 +144,7 @@ class PublicSiteSmokeTests(unittest.TestCase):
 
     def test_privacy_notice_discloses_open_production_privacy_gates(self) -> None:
         page = self.read("privacy.html").lower()
-        self.assertIn("no complete production data-controller identity", page)
+        self.assertIn("has not yet published a complete production data-controller identity", page)
         self.assertIn("retention/deletion schedule", page)
         self.assertIn("cloudflare d1", page)
         self.assertIn("resend", page)
