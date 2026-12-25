@@ -1531,15 +1531,22 @@ async function organizationRegistrationVerifyCode(request, env, payload) {
       "SELECT ?,?,'ORGANIZATION_REGISTERED',?,?,? WHERE EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=? AND redeemed_by_session_hash=?) " +
       "UNION ALL SELECT NULL,NULL,'ORGANIZATION_REGISTERED',NULL,'{}',? WHERE NOT EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=? AND redeemed_by_session_hash=?)"
     ).bind(organizationId, userId, generated.ids.identityId, canonicalJson({ domain_control: "verified", owner_email: maskOrganizationEmail(organization.owner_email) }), now, challenge.challenge_id, now, sessionHash, now, challenge.challenge_id, now, sessionHash),
-    db.prepare("INSERT INTO verqivia_org_sessions(session_hash,user_id,organization_id,expires_at,created_at,last_seen_at,revoked_at) SELECT ?,?,?,?,?,?,NULL WHERE EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=? AND redeemed_by_session_hash=?)")
-      .bind(sessionHash, userId, organizationId, sessionExpires, now, now, challenge.challenge_id, now, sessionHash)
+    db.prepare(
+      "INSERT INTO verqivia_org_sessions(session_hash,user_id,organization_id,expires_at,created_at,last_seen_at,revoked_at) " +
+      "SELECT ?,?,?,?,?,?,NULL WHERE EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=? AND redeemed_by_session_hash=?) " +
+      "UNION ALL SELECT NULL,NULL,NULL,NULL,NULL,NULL,NULL WHERE NOT EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=? AND redeemed_by_session_hash=?)"
+    ).bind(sessionHash, userId, organizationId, sessionExpires, now, now, challenge.challenge_id, now, sessionHash, challenge.challenge_id, now, sessionHash)
   ];
   const results = await db.batch(statements);
   if (
     Number(results?.[0]?.meta?.changes || 0) !== 1 ||
     Number(results?.[1]?.meta?.changes || 0) !== 1 ||
+    Number(results?.[2]?.meta?.changes || 0) !== 1 ||
+    Number(results?.[4]?.meta?.changes || 0) !== 1 ||
     Number(results?.[5]?.meta?.changes || 0) !== 1 ||
     Number(results?.[6]?.meta?.changes || 0) !== 1 ||
+    Number(results?.[7]?.meta?.changes || 0) !== 1 ||
+    Number(results?.[8]?.meta?.changes || 0) !== 1 ||
     Number(results?.[9]?.meta?.changes || 0) !== 1
   ) {
     throw new ApiError(409, "ORGANIZATION_REGISTRATION_ALREADY_COMPLETED", "This registration code has already been used or the organization is no longer awaiting its first owner.");
@@ -1581,12 +1588,19 @@ async function organizationLoginVerify(request, env, payload) {
   const results = await db.batch([
     db.prepare("UPDATE verqivia_org_auth_challenges SET used_at=?,redeemed_by_session_hash=? WHERE challenge_id=? AND used_at IS NULL AND attempts<5 AND expires_at>?")
       .bind(now, sessionHash, challenge.challenge_id, now),
-    db.prepare("INSERT INTO verqivia_org_sessions(session_hash,user_id,organization_id,expires_at,created_at,last_seen_at,revoked_at) SELECT ?,?,?,?,?,?,NULL WHERE EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=? AND redeemed_by_session_hash=?)")
-      .bind(sessionHash, user.user_id, user.organization_id, sessionExpires, now, now, challenge.challenge_id, now, sessionHash),
-    db.prepare("INSERT INTO verqivia_org_audit(organization_id,actor_user_id,action,target_id,details_json,occurred_at) SELECT ?,?,'USER_LOGIN',?,'{}',? WHERE EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=? AND redeemed_by_session_hash=?)")
-      .bind(user.organization_id, user.user_id, user.user_id, now, challenge.challenge_id, now, sessionHash)
+    db.prepare(
+      "INSERT INTO verqivia_org_sessions(session_hash,user_id,organization_id,expires_at,created_at,last_seen_at,revoked_at) " +
+      "SELECT ?,?,?,?,?,?,NULL WHERE EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=? AND redeemed_by_session_hash=?) " +
+      "UNION ALL SELECT NULL,NULL,NULL,NULL,NULL,NULL,NULL WHERE NOT EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=? AND redeemed_by_session_hash=?)"
+    ).bind(sessionHash, user.user_id, user.organization_id, sessionExpires, now, now, challenge.challenge_id, now, sessionHash, challenge.challenge_id, now, sessionHash),
+    db.prepare(
+      "INSERT INTO verqivia_org_audit(organization_id,actor_user_id,action,target_id,details_json,occurred_at) " +
+      "SELECT ?,?,'USER_LOGIN',?,'{}',? WHERE EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=? AND redeemed_by_session_hash=?) " +
+      "UNION ALL SELECT NULL,NULL,'USER_LOGIN',NULL,'{}',? WHERE NOT EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at=? AND redeemed_by_session_hash=?)"
+    ).bind(user.organization_id, user.user_id, user.user_id, now, challenge.challenge_id, now, sessionHash, now, challenge.challenge_id, now, sessionHash)
   ]);
-  if (Number(results?.[0]?.meta?.changes || 0) !== 1 || Number(results?.[1]?.meta?.changes || 0) !== 1) {
+  if (Number(results?.[0]?.meta?.changes || 0) !== 1 || Number(results?.[1]?.meta?.changes || 0) !== 1 ||
+      Number(results?.[2]?.meta?.changes || 0) !== 1) {
     throw new ApiError(409, "ORGANIZATION_CODE_ALREADY_USED", "This sign-in code has already been used. Request a new code.");
   }
   const userView = await db.prepare("SELECT user_id,email,display_name,role FROM verqivia_org_users WHERE user_id=?").bind(user.user_id).first();
@@ -1830,15 +1844,20 @@ async function organizationInviteAccept(request, env, payload) {
       .bind(now, invite.invitation_id, now, challenge.challenge_id, now, sessionHash),
     db.prepare("INSERT INTO verqivia_org_users(user_id,organization_id,email,display_name,role,status,created_at,updated_at) SELECT ?,?,?,?,?, 'ACTIVE',?,? WHERE EXISTS (SELECT 1 FROM verqivia_org_invitations WHERE invitation_id=? AND status='ACCEPTED' AND accepted_at=?)")
       .bind(userId, invite.organization_id, invite.email, displayName, invite.role, now, now, invite.invitation_id, now),
-    db.prepare("INSERT INTO verqivia_org_sessions(session_hash,user_id,organization_id,expires_at,created_at,last_seen_at,revoked_at) SELECT ?,?,?,?,?,?,NULL WHERE EXISTS (SELECT 1 FROM verqivia_org_users WHERE user_id=?)")
-      .bind(sessionHash, userId, invite.organization_id, sessionExpires, now, now, userId),
+    db.prepare(
+      "INSERT INTO verqivia_org_sessions(session_hash,user_id,organization_id,expires_at,created_at,last_seen_at,revoked_at) " +
+      "SELECT ?,?,?,?,?,?,NULL WHERE EXISTS (SELECT 1 FROM verqivia_org_users WHERE user_id=?) " +
+      "UNION ALL SELECT NULL,NULL,NULL,NULL,NULL,NULL,NULL WHERE NOT EXISTS (SELECT 1 FROM verqivia_org_users WHERE user_id=?)"
+    ).bind(sessionHash, userId, invite.organization_id, sessionExpires, now, now, userId, userId),
     db.prepare(
       "INSERT INTO verqivia_org_audit(organization_id,actor_user_id,action,target_id,details_json,occurred_at) " +
       "SELECT ?,?,'INVITATION_ACCEPTED',?,?,? WHERE EXISTS (SELECT 1 FROM verqivia_org_users WHERE user_id=?) " +
       "UNION ALL SELECT NULL,NULL,'INVITATION_ACCEPTED',NULL,'{}',? WHERE NOT EXISTS (SELECT 1 FROM verqivia_org_users WHERE user_id=?)"
     ).bind(invite.organization_id, userId, invite.invitation_id, canonicalJson({ role: invite.role }), now, userId, now, userId)
   ]);
-  if (Number(results?.[0]?.meta?.changes || 0) !== 1 || Number(results?.[1]?.meta?.changes || 0) !== 1 || Number(results?.[2]?.meta?.changes || 0) !== 1) {
+  if (Number(results?.[0]?.meta?.changes || 0) !== 1 || Number(results?.[1]?.meta?.changes || 0) !== 1 ||
+      Number(results?.[2]?.meta?.changes || 0) !== 1 || Number(results?.[3]?.meta?.changes || 0) !== 1 ||
+      Number(results?.[4]?.meta?.changes || 0) !== 1) {
     throw new ApiError(409, "ORGANIZATION_INVITATION_ALREADY_USED", "This invitation or verification code has already been used.");
   }
   return {
