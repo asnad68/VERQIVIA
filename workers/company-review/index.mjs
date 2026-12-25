@@ -268,14 +268,12 @@ async function invitation(request, env, payload) {
   const duplicate = await db.prepare("SELECT request_id FROM company_confirmation_requests WHERE organization_domain=? AND recipient_email=? AND record_id=? AND claims_sha256=? AND status IN ('QUEUED','SENT','RESPONSE_RECEIVED_UNVERIFIED') AND expires_at>? LIMIT 1")
     .bind(domain, recipient, recordId, claimsHash, created).first();
   if (duplicate) throw new ApiError(409, "DUPLICATE_REVIEW_REQUEST", "An active invitation already exists for these claims and this recipient.");
-  try {
-    await db.batch([
-      db.prepare("INSERT INTO company_confirmation_requests(request_id,organization_name,organization_domain,recipient_email,record_id,record_url,claims_json,claims_sha256,token_sha256,status,created_at,expires_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,'QUEUED',?,?,?)")
-        .bind(requestId, organization, domain, recipient, recordId, recordUrl, claimsJson, claimsHash, tokenHash, created, expires, created),
-      db.prepare("INSERT INTO company_confirmation_events(request_id,event_type,payload_json,occurred_at) VALUES(?,?,?,?)")
-        .bind(requestId, "QUEUED", JSON.stringify({ claim_count: claims.length, recipient_domain: domain }), created),
-    ]);
-  } catch { throw new ApiError(409, "DUPLICATE_REVIEW_REQUEST", "An active invitation already exists for these claims and this recipient."); }
+  await db.batch([
+    db.prepare("INSERT INTO company_confirmation_requests(request_id,organization_name,organization_domain,recipient_email,record_id,record_url,claims_json,claims_sha256,token_sha256,status,created_at,expires_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,'QUEUED',?,?,?)")
+      .bind(requestId, organization, domain, recipient, recordId, recordUrl, claimsJson, claimsHash, tokenHash, created, expires, created),
+    db.prepare("INSERT INTO company_confirmation_events(request_id,event_type,payload_json,occurred_at) VALUES(?,?,?,?)")
+      .bind(requestId, "QUEUED", JSON.stringify({ claim_count: claims.length, recipient_domain: domain }), created),
+  ]);
   let messageId;
   try { messageId = await sendEmail(env, recipient, "Request to review specific public-source claims about " + organization, textBody, htmlBody); }
   catch (error) {
@@ -324,18 +322,35 @@ async function sendCode(env, payload) {
   const codeHash = await hashHex(row.request_id + ":" + code + ":" + secret);
   const expires = plusSeconds(now, 600);
   const emailHash = await hashHex(recipient);
-  const updated = await db.prepare("UPDATE company_confirmation_requests SET otp_hash=?,otp_expires_at=?,otp_sent_at=?,otp_send_count=otp_send_count+1,otp_attempts=0,reviewer_email_hash=?,updated_at=? WHERE request_id=? AND status='SENT' AND otp_send_count<3 AND (otp_sent_at IS NULL OR otp_sent_at<=?)")
-    .bind(codeHash, expires, now, emailHash, now, row.request_id, plusSeconds(now, -60)).run();
-  if (!updated.meta || updated.meta.changes !== 1) throw new ApiError(429, "CODE_SEND_COOLDOWN", "Wait at least 60 seconds before requesting another code.");
-  await event(db, row.request_id, "REVIEW_CODE_QUEUED", { reviewer_email_hash: emailHash }, now);
+  const queuePayload = JSON.stringify({ reviewer_email_hash: emailHash });
+  const queued = await db.batch([
+    db.prepare("UPDATE company_confirmation_requests SET otp_hash=?,otp_expires_at=?,otp_sent_at=?,otp_send_count=otp_send_count+1,otp_attempts=0,reviewer_email_hash=?,updated_at=? WHERE request_id=? AND status='SENT' AND otp_send_count<3 AND (otp_sent_at IS NULL OR otp_sent_at<=?)")
+      .bind(codeHash, expires, now, emailHash, now, row.request_id, plusSeconds(now, -60)),
+    db.prepare(
+      "INSERT INTO company_confirmation_events(request_id,event_type,payload_json,occurred_at) " +
+      "SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM company_confirmation_requests WHERE request_id=? AND status='SENT' AND otp_hash=? AND otp_expires_at=? AND otp_sent_at=? AND otp_send_count=?)"
+    ).bind(row.request_id, "REVIEW_CODE_QUEUED", queuePayload, now, row.request_id, codeHash, expires, now, Number(row.otp_send_count || 0) + 1),
+  ]);
+  if (Number(queued?.[0]?.meta?.changes || 0) !== 1) throw new ApiError(429, "CODE_SEND_COOLDOWN", "Wait at least 60 seconds before requesting another code.");
+  if (Number(queued?.[1]?.meta?.changes || 0) !== 1) throw new ApiError(503, "AUDIT_WRITE_FAILED", "The code request was not saved because its audit record could not be stored.");
   try {
     await sendEmail(env, recipient, "Your VERQIVIA company-review access code",
       "Your one-time VERQIVIA review code is " + code + ". It expires in 10 minutes. Do not share it. This code does not confirm any claim.",
       "<p>Your one-time VERQIVIA review code is:</p><p style='font-size:24px;font-weight:bold;letter-spacing:4px'>" + code + "</p><p>It expires in 10 minutes. Do not share it. This code does not confirm any claim.</p>");
   } catch (error) {
     const failedAt = nowIso();
-    await db.prepare("UPDATE company_confirmation_requests SET otp_hash=NULL,otp_expires_at=NULL,updated_at=? WHERE request_id=? AND otp_hash=?").bind(failedAt, row.request_id, codeHash).run();
-    await event(db, row.request_id, "REVIEW_CODE_DELIVERY_FAILED", { error_code: error.code || "EMAIL_PROVIDER_UNAVAILABLE" }, failedAt);
+    const failurePayload = JSON.stringify({ error_code: error.code || "EMAIL_PROVIDER_UNAVAILABLE" });
+    const recordedFailure = await db.batch([
+      db.prepare("UPDATE company_confirmation_requests SET otp_hash=NULL,otp_expires_at=NULL,updated_at=? WHERE request_id=? AND status='SENT' AND otp_hash=?")
+        .bind(failedAt, row.request_id, codeHash),
+      db.prepare(
+        "INSERT INTO company_confirmation_events(request_id,event_type,payload_json,occurred_at) " +
+        "SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM company_confirmation_requests WHERE request_id=? AND status='SENT' AND otp_hash IS NULL AND otp_expires_at IS NULL AND updated_at=?)"
+      ).bind(row.request_id, "REVIEW_CODE_DELIVERY_FAILED", failurePayload, failedAt, row.request_id, failedAt),
+    ]);
+    if (Number(recordedFailure?.[0]?.meta?.changes || 0) !== 1 || Number(recordedFailure?.[1]?.meta?.changes || 0) !== 1) {
+      throw new ApiError(503, "AUDIT_WRITE_FAILED", "Email delivery failed and the OTP state could not be safely finalized. Do not retry until the request state is checked.");
+    }
     throw error;
   }
   return { status: "code_sent", expires_at: expires, note: "The code proves access to an organization-domain mailbox only; it does not prove the reviewer's authority." };
@@ -358,9 +373,17 @@ async function submitResponse(env, payload) {
   const codeHash = await hashHex(row.request_id + ":" + code + ":" + secret);
   if (!safeEqual(String(row.otp_hash), codeHash)) {
     const at = nowIso();
-    const failed = await db.prepare("UPDATE company_confirmation_requests SET otp_attempts=otp_attempts+1,updated_at=? WHERE request_id=? AND status='SENT' AND otp_hash=? AND otp_attempts<5")
-      .bind(at, row.request_id, row.otp_hash).run();
-    if (failed.meta && failed.meta.changes === 1) await event(db, row.request_id, "REVIEW_CODE_REJECTED", { attempt: attempts + 1 }, at);
+    const failed = await db.batch([
+      db.prepare("UPDATE company_confirmation_requests SET otp_attempts=otp_attempts+1,updated_at=? WHERE request_id=? AND status='SENT' AND otp_hash=? AND otp_attempts<5")
+        .bind(at, row.request_id, row.otp_hash),
+      db.prepare(
+        "INSERT INTO company_confirmation_events(request_id,event_type,payload_json,occurred_at) " +
+        "SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM company_confirmation_requests WHERE request_id=? AND status='SENT' AND otp_hash=? AND otp_attempts=? AND updated_at=?)"
+      ).bind(row.request_id, "REVIEW_CODE_REJECTED", JSON.stringify({ attempt: attempts + 1 }), at, row.request_id, row.otp_hash, attempts + 1, at),
+    ]);
+    if (Number(failed?.[0]?.meta?.changes || 0) === 1 && Number(failed?.[1]?.meta?.changes || 0) !== 1) {
+      throw new ApiError(503, "AUDIT_WRITE_FAILED", "The rejected-code attempt could not be recorded safely.");
+    }
     throw new ApiError(400, "INVALID_CODE", "The verification code is incorrect.");
   }
   const knownIds = new Set(row.claims_parsed.map((claim) => claim.claim_id));
@@ -378,14 +401,27 @@ async function submitResponse(env, payload) {
   if (responses.some((item) => ["confirm","correction"].includes(item.decision)) && !authority) throw new ApiError(400, "AUTHORITY_DECLARATION_REQUIRED", "Confirm the representative-authority statement before confirming or correcting claims.");
   const responseDoc = { reviewer_name: name, reviewer_role: role, authority_declared: authority, reviewer_email_hash: row.reviewer_email_hash, responses };
   const at = nowIso();
-  const updated = await db.prepare("UPDATE company_confirmation_requests SET status='RESPONSE_RECEIVED_UNVERIFIED',response_json=?,response_at=?,otp_hash=NULL,otp_expires_at=NULL,updated_at=? WHERE request_id=? AND status='SENT' AND otp_hash=? AND otp_expires_at>? AND otp_attempts<5")
-    .bind(JSON.stringify(responseDoc), at, at, row.request_id, row.otp_hash, at).run();
-  if (!updated.meta || updated.meta.changes !== 1) throw new ApiError(409, "RESPONSE_ALREADY_SUBMITTED", "The invitation changed while this response was being submitted. Reload the invitation and try again.");
-  await event(db, row.request_id, "RESPONSE_RECEIVED_UNVERIFIED", {
+  const responseJson = JSON.stringify(responseDoc);
+  const eventPayload = JSON.stringify({
     confirm_count: responses.filter((item) => item.decision === "confirm").length,
     correction_count: responses.filter((item) => item.decision === "correction").length,
-    unable_count: responses.filter((item) => item.decision === "unable").length, authority_declared: authority,
-  }, at);
+    unable_count: responses.filter((item) => item.decision === "unable").length,
+    authority_declared: authority,
+  });
+  const updated = await db.batch([
+    db.prepare("UPDATE company_confirmation_requests SET status='RESPONSE_RECEIVED_UNVERIFIED',response_json=?,response_at=?,otp_hash=NULL,otp_expires_at=NULL,updated_at=? WHERE request_id=? AND status='SENT' AND otp_hash=? AND otp_expires_at>? AND otp_attempts<5")
+      .bind(responseJson, at, at, row.request_id, row.otp_hash, at),
+    db.prepare(
+      "INSERT INTO company_confirmation_events(request_id,event_type,payload_json,occurred_at) " +
+      "SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM company_confirmation_requests WHERE request_id=? AND status='RESPONSE_RECEIVED_UNVERIFIED' AND response_json=? AND response_at=? AND updated_at=?)"
+    ).bind(row.request_id, "RESPONSE_RECEIVED_UNVERIFIED", eventPayload, at, row.request_id, responseJson, at, at),
+  ]);
+  if (Number(updated?.[0]?.meta?.changes || 0) !== 1) {
+    throw new ApiError(409, "RESPONSE_ALREADY_SUBMITTED", "The invitation changed while this response was being submitted. Reload the invitation and try again.");
+  }
+  if (Number(updated?.[1]?.meta?.changes || 0) !== 1) {
+    throw new ApiError(503, "AUDIT_WRITE_FAILED", "The response was not saved because its audit record could not be stored.");
+  }
   return { status: "RESPONSE_RECEIVED_UNVERIFIED", message: "Your response was recorded. VERQIVIA must independently verify the sender's authority before publishing a company-confirmed status." };
 }
 async function emailStatus(request, env) {
@@ -433,18 +469,20 @@ async function createOtpTestInvitation(request, env) {
   const recordUrl = new URL("/verify.html", siteOrigin.origin).toString();
   const reviewUrl = siteOrigin.origin + "/company-review.html#request_id=" + requestId + "&token=" + token;
 
-  await db.prepare(
-    "INSERT INTO company_confirmation_requests (request_id,organization_name,organization_domain,recipient_email,record_id,record_url,claims_json,claims_sha256,token_sha256,status,created_at,sent_at,expires_at,otp_send_count,otp_attempts,updated_at) VALUES (?,?,?,?,?,?,?,?,?,'SENT',?,?,?,0,0,?)"
-  ).bind(
-    requestId, "VERQIVIA Synthetic QA (not a real company)", domain, recipient, recordId,
-    recordUrl, claimsJson, claimsHash, tokenHash, created, created, expires, created
-  ).run();
-
-  await event(db, requestId, "SYNTHETIC_OTP_TEST_CREATED", {
-    record_id: recordId,
-    recipient_domain: domain,
-    invitation_expires_at: expires,
-  }, created);
+  await db.batch([
+    db.prepare(
+      "INSERT INTO company_confirmation_requests (request_id,organization_name,organization_domain,recipient_email,record_id,record_url,claims_json,claims_sha256,token_sha256,status,created_at,sent_at,expires_at,otp_send_count,otp_attempts,updated_at) VALUES (?,?,?,?,?,?,?,?,?,'SENT',?,?,?,0,0,?)"
+    ).bind(
+      requestId, "VERQIVIA Synthetic QA (not a real company)", domain, recipient, recordId,
+      recordUrl, claimsJson, claimsHash, tokenHash, created, created, expires, created
+    ),
+    db.prepare("INSERT INTO company_confirmation_events(request_id,event_type,payload_json,occurred_at) VALUES(?,?,?,?)")
+      .bind(requestId, "SYNTHETIC_OTP_TEST_CREATED", JSON.stringify({
+        record_id: recordId,
+        recipient_domain: domain,
+        invitation_expires_at: expires,
+      }), created),
+  ]);
 
   try {
     await sendEmail(env, recipient, "VERQIVIA private OTP test link",
@@ -456,11 +494,15 @@ async function createOtpTestInvitation(request, env) {
       "<p>This test does not contact any company and cannot create a company-confirmed status. The link expires in 30 minutes.</p>");
   } catch (error) {
     const failedAt = nowIso();
-    await db.prepare("UPDATE company_confirmation_requests SET status='DELIVERY_FAILED',updated_at=? WHERE request_id=? AND status='SENT'")
-      .bind(failedAt, requestId).run();
-    await event(db, requestId, "SYNTHETIC_OTP_TEST_LINK_DELIVERY_FAILED", {
-      error_code: error.code || "EMAIL_PROVIDER_UNAVAILABLE",
-    }, failedAt);
+    const failurePayload = JSON.stringify({ error_code: error.code || "EMAIL_PROVIDER_UNAVAILABLE" });
+    await db.batch([
+      db.prepare("UPDATE company_confirmation_requests SET status='DELIVERY_FAILED',updated_at=? WHERE request_id=? AND status='SENT'")
+        .bind(failedAt, requestId),
+      db.prepare(
+        "INSERT INTO company_confirmation_events(request_id,event_type,payload_json,occurred_at) " +
+        "SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM company_confirmation_requests WHERE request_id=? AND status='DELIVERY_FAILED' AND updated_at=?)"
+      ).bind(requestId, "SYNTHETIC_OTP_TEST_LINK_DELIVERY_FAILED", failurePayload, failedAt, requestId, failedAt),
+    ]);
     throw error;
   }
 
