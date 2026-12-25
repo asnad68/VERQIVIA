@@ -1305,8 +1305,33 @@ async function checkOrgCode(request, env, challengeId, code, purpose) {
   if (Date.parse(row.expires_at) <= Date.now()) throw new ApiError(410, "ORGANIZATION_CODE_EXPIRED", "The code has expired. Request a new one.");
   const supplied = await codeHashFor(env, row.challenge_id, text(code, "one-time code", 8));
   if (!/^\d{8}$/.test(String(code)) || !safeEqual(String(row.otp_hash), supplied)) {
-    await db.prepare("UPDATE verqivia_org_auth_challenges SET attempts=attempts+1 WHERE challenge_id=? AND used_at IS NULL AND attempts<5")
-      .bind(row.challenge_id).run();
+    const attemptsBefore = Number(row.attempts || 0);
+    const attemptedAt = nowIso();
+    const results = await db.batch([
+      db.prepare("UPDATE verqivia_org_auth_challenges SET attempts=attempts+1 WHERE challenge_id=? AND used_at IS NULL AND attempts=? AND attempts<5")
+        .bind(row.challenge_id, attemptsBefore),
+      db.prepare(
+        "INSERT INTO verqivia_org_audit(organization_id,actor_user_id,action,target_id,details_json,occurred_at) " +
+        "SELECT ?,?,'AUTH_CODE_REJECTED',?,?,? WHERE changes()=1 AND EXISTS " +
+        "(SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at IS NULL AND attempts=?) " +
+        "UNION ALL SELECT NULL,NULL,'AUTH_CODE_REJECTED',NULL,'{}',? WHERE changes()!=1 OR NOT EXISTS " +
+        "(SELECT 1 FROM verqivia_org_auth_challenges WHERE challenge_id=? AND used_at IS NULL AND attempts=?)"
+      ).bind(
+        row.organization_id,
+        row.user_id || null,
+        row.challenge_id,
+        canonicalJson({ purpose, attempt: attemptsBefore + 1 }),
+        attemptedAt,
+        row.challenge_id,
+        attemptsBefore + 1,
+        attemptedAt,
+        row.challenge_id,
+        attemptsBefore + 1
+      )
+    ]);
+    if (Number(results?.[0]?.meta?.changes || 0) !== 1 || Number(results?.[1]?.meta?.changes || 0) !== 1) {
+      throw new ApiError(503, "AUTH_AUDIT_WRITE_FAILED", "The rejected verification attempt could not be recorded safely. Try again later.");
+    }
     throw new ApiError(400, "ORGANIZATION_CODE_INVALID", "The code is incorrect. Check the email and try again.");
   }
   return row;
