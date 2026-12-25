@@ -90,3 +90,23 @@ VERQIVIA is an experimental verification-layer project, not a government registr
 - [Original full-backend free-tier deployment guide](FREE-TIER-DEPLOYMENT.md)
 - [Company confirmation outreach policy](COMPANY-CONFIRMATION-OUTREACH.md)
 - [Product authenticity search proposal](PRODUCT-AUTHENTICITY-SEARCH.md)
+
+
+## Hardening update — 25 December 2026
+
+### Completed in repository and CI
+- Added streaming, versioned VERQIVIA backup format v2 using AES-256-GCM, with PBKDF2-HMAC-SHA256 (600,000 iterations), a random salt/nonce, authenticated header, and atomic output only after authentication succeeds.
+- Updated manual D1 and Cloudflare configuration backup workflows to use the v2 authenticated encryption helper. Historical v1 artifacts remain unchanged.
+- Added an isolated D1 SQL import check for SQLite integrity, foreign keys, core tables, canonical synthetic records, and the separation between the signed synthetic proof and SpaceX public-source research record.
+- Added regression tests for wrong passphrases, ciphertext modification, malformed headers, multi-chunk streaming, missing records and broken foreign keys. These tests passed in CI.
+- Tightened page CSP to the VERQIVIA Worker origin; the optional Google Identity Services host is allowed only on the registration page.
+- Added source-level skip links and landmarks, canonical URLs, no-referrer metadata and noindex directives for private/utility pages.
+- Updated the public privacy notice to disclose the current missing controller/contact, retention/deletion and privacy-review arrangements. The organization workspace warns users not to submit confidential or sensitive records during the controlled pilot.
+
+### Still external / not yet evidenced
+- A live D1 export using the actual Cloudflare credentials has not yet been completed and the backup/restore process has not been tested against a separate Cloudflare D1 recovery database.
+- The Cloudflare configuration backup workflow previously encountered an HTTP 403 permission failure; no fresh successful configuration artifact is claimed here.
+- A production data controller/legal entity, privacy contact, lawful-basis assessment, retention schedule, deletion workflow and subprocessor/data-location inventory still need to be established.
+- The current GitHub Pages static host cannot enforce all production HTTP response headers through meta CSP. A response-header-capable production hosting/gateway layer is still needed for those controls.
+- No independent penetration test, ASVS assessment, cryptographic key-custody review or human WCAG 2.2 AA audit has been performed.
+- The verqivia.ir custom-domain mapping is not certified by the repository deployment result alone; GitHub Pages settings and DNS must be verified separately.

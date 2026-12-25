@@ -35,3 +35,11 @@ Use OWASP ASVS 5.0.0 as the stable application-security verification checklist f
 - Google Lighthouse: https://github.com/GoogleChrome/lighthouse
 - Lighthouse CLI 13.9.1: https://www.npmjs.com/package/lighthouse
 - OWASP ASVS: https://asvs.owasp.org/
+
+
+## Content Security Policy and static hosting boundary — 25 December 2026
+
+- Browser connections from public pages are restricted to the VERQIVIA Worker API. The Google Identity Services origin is permitted only on the registration page, where that optional integration exists and remains disabled until configured.
+- The frame-ancestors directive is not enforced when delivered through a CSP meta element. This static GitHub Pages deployment cannot set arbitrary HTTP response headers. A production deployment must use a response-header-capable gateway or host to apply a header CSP with frame-ancestors, HSTS, X-Content-Type-Options, Permissions-Policy and other required headers.
+- Static skip links and main-content landmarks are present in HTML source, so keyboard navigation does not depend on the PWA script loading.
+- Workspace and company-review pages are marked noindex and excluded from the sitemap. This is a search-engine hint, not an access-control mechanism.

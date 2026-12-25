@@ -33,3 +33,19 @@ Workflow دستی `Build encrypted VERQIVIA Cloudflare configuration backup` ی�
 - GitHub Actions artifact فقط ۹۰ روز نگه داشته می‌شود. پس از اجرای موفق، فایل را دانلود و در محل‌های مستقل نگهداری کن.
 - قبل از Restore، محتوا را فقط در محیط بازیابی جداگانه بررسی کن. فایل‌های پشتیبان را مستقیماً روی سرویس تولیدی بازیابی نکن.
 - این workflow به‌صورت دستی اجرا می‌شود و هیچ DNS، Worker، دامنه یا سرویس زنده‌ای را تغییر نمی‌دهد.
+
+
+## قالب رمزگذاری جدید V2
+
+نسخه‌های تازهٔ پشتیبان پیکربندی Cloudflare با قالب نسخه‌دار VERQIVIA V2 و AES-256-GCM رمزگذاری می‌شوند. این روش علاوه بر محرمانگی، اصالت فایل و دستکاری‌نشدن آن را با authentication tag بررسی می‌کند. مانیفست نام الگوریتم و نسخه را اعلام می‌کند؛ مقدار گذرواژه یا Secret داخل artifact قرار نمی‌گیرد.
+
+رمزگشایی را فقط روی محیط مورداعتماد انجام دهید:
+
+```bash
+python scripts/backup_crypto.py decrypt \
+  --input VERQIVIA-Cloudflare-config.v2.enc \
+  --output cloudflare-config.json \
+  --passphrase-env VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE
+```
+
+فایل‌های V1 قدیمی تغییر نکرده‌اند و باید طبق قالب قدیمی خود رمزگشایی شوند.

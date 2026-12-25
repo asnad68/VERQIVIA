@@ -97,6 +97,73 @@ class PublicSiteSmokeTests(unittest.TestCase):
     def test_status_is_in_sitemap(self) -> None:
         self.assertIn("https://asnad68.github.io/VERQIVIA/status.html", self.read("sitemap.xml"))
 
+
+    def test_all_public_pages_have_static_keyboard_skip_navigation(self) -> None:
+        for path in sorted(SITE.glob("*.html")):
+            page = path.read_text(encoding="utf-8")
+            with self.subTest(page=path.name):
+                self.assertIn('<a class="skip-link" href="#main-content">Skip to main content</a>', page)
+                self.assertIn('<main id="main-content"', page)
+
+    def test_all_pages_use_a_narrow_worker_csp(self) -> None:
+        worker = "https://verqivia-company-review.asnad-jajarm.workers.dev"
+        for path in sorted(SITE.glob("*.html")):
+            page = path.read_text(encoding="utf-8")
+            match = re.search(r'Content-Security-Policy" content="([^"]+)', page)
+            with self.subTest(page=path.name):
+                self.assertIsNotNone(match)
+                csp = match.group(1)
+                self.assertIn("connect-src 'self' " + worker, csp)
+                self.assertNotIn("connect-src 'self' https:", csp)
+                self.assertNotIn("frame-ancestors", csp)
+                self.assertIn("base-uri 'self'", csp)
+                self.assertIn("object-src 'none'", csp)
+                self.assertIn("form-action 'self'", csp)
+                self.assertIn('name="referrer" content="no-referrer"', page)
+
+    def test_google_identity_permission_is_limited_to_registration_page(self) -> None:
+        register = self.read("register.html")
+        self.assertIn("https://accounts.google.com", register)
+        for path in sorted(SITE.glob("*.html")):
+            if path.name == "register.html":
+                continue
+            with self.subTest(page=path.name):
+                self.assertNotIn("https://accounts.google.com", path.read_text(encoding="utf-8"))
+
+    def test_indexable_pages_have_canonical_urls_and_private_pages_are_noindex(self) -> None:
+        for path in sorted(SITE.glob("*.html")):
+            page = path.read_text(encoding="utf-8")
+            noindex = 'name="robots" content="noindex, nofollow"' in page
+            with self.subTest(page=path.name):
+                if noindex:
+                    self.assertNotIn('rel="canonical"', page)
+                else:
+                    self.assertIn('rel="canonical" href="https://asnad68.github.io/VERQIVIA/', page)
+        for name in ("404.html", "offline.html", "company-review.html", "portal.html"):
+            self.assertIn('name="robots" content="noindex, nofollow"', self.read(name))
+
+    def test_privacy_notice_discloses_open_production_privacy_gates(self) -> None:
+        page = self.read("privacy.html").lower()
+        self.assertIn("no complete production data-controller identity", page)
+        self.assertIn("retention/deletion schedule", page)
+        self.assertIn("cloudflare d1", page)
+        self.assertIn("resend", page)
+        self.assertIn("does not send the form to verqivia", page)
+        self.assertIn("wallet connection and payment features remain disabled", page)
+
+    def test_organization_workspace_warns_against_confidential_data(self) -> None:
+        page = self.read("organization.html").lower()
+        self.assertIn("controlled testing only", page)
+        self.assertIn("do not submit confidential data", page)
+        self.assertIn("retention/deletion schedule", page)
+        self.assertIn("./privacy.html", page)
+
+    def test_private_workspace_is_not_in_the_sitemap(self) -> None:
+        sitemap = self.read("sitemap.xml")
+        self.assertNotIn("/portal.html", sitemap)
+        self.assertNotIn("/company-review.html", sitemap)
+        self.assertIn("https://asnad68.github.io/VERQIVIA/verify.html</loc>", sitemap)
+
     def test_all_public_html_pages_have_complete_document_shell(self) -> None:
         html_files = sorted(SITE.glob("*.html"))
         self.assertTrue(html_files)
