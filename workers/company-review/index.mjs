@@ -1589,6 +1589,16 @@ async function organizationRegistrationVerifyCode(request, env, payload) {
   };
 }
 
+function organizationLoginStartResponse(email, challenge = null) {
+  return {
+    status: "code_sent_if_account_exists",
+    challenge_id: challenge?.challenge_id || crypto.randomUUID(),
+    expires_at: challenge?.expires_at || plusSeconds(nowIso(), ORG_CODE_TTL_SECONDS),
+    email_hint: challenge?.email_hint || maskOrganizationEmail(email),
+    message: "If an active organization account exists for this address, a code has been sent."
+  };
+}
+
 async function organizationLoginStart(request, env, payload) {
   const db = database(env);
   const email = normalizeEmail(payload.email);
@@ -1596,11 +1606,19 @@ async function organizationLoginStart(request, env, payload) {
   const user = await db.prepare(
     "SELECT u.user_id,u.organization_id,u.email FROM verqivia_org_users u JOIN verqivia_organizations o ON o.organization_id=u.organization_id WHERE u.email=? AND u.status='ACTIVE' AND o.state='ACTIVE'"
   ).bind(email).first();
-  if (!user) return { status: "code_sent_if_account_exists", challenge_id: crypto.randomUUID(), message: "If an active organization account exists for this address, a code has been sent." };
-  const challenge = await makeOrgCodeChallenge(request, env, {
-    organizationId: user.organization_id, userId: user.user_id, email, purpose: "LOGIN"
-  });
-  return { status: "code_sent_if_account_exists", ...challenge, message: "If an active organization account exists for this address, a code has been sent." };
+  if (!user) return organizationLoginStartResponse(email);
+  try {
+    const challenge = await makeOrgCodeChallenge(request, env, {
+      organizationId: user.organization_id, userId: user.user_id, email, purpose: "LOGIN"
+    });
+    return organizationLoginStartResponse(email, challenge);
+  } catch (error) {
+    // Keep the response shape and status independent of account existence and provider errors.
+    console.warn("Organization login challenge unavailable; returning non-enumerating response.", {
+      error_code: error instanceof ApiError ? error.code : "UNEXPECTED"
+    });
+    return organizationLoginStartResponse(email);
+  }
 }
 async function organizationLoginVerify(request, env, payload) {
   const db = database(env);
