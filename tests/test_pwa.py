@@ -48,13 +48,13 @@ class PwaSmokeTests(unittest.TestCase):
         self.assertIn("are not cached for offline use", offline)
         self.assertIn('http-equiv="content-security-policy"', offline.lower())
 
-    def test_service_worker_never_caches_html_or_json_responses(self):
+    def test_service_worker_only_runtime_caches_static_assets_and_uses_offline_shell(self):
         worker = (SITE / "service-worker.js").read_text(encoding="utf-8")
         allowlist = next(line for line in worker.splitlines() if "STATIC_ASSET_PATTERN =" in line)
         self.assertIn("css|js|mjs|svg|png|ico|webmanifest|woff2?", allowlist)
         self.assertNotRegex(allowlist.lower(), re.compile(r"html|json"))
         self.assertIn('if (request.mode === "navigate")', worker)
-        self.assertIn("return await fetch(request);", worker)
+        self.assertIn('return await fetch(request, { cache: "no-store" });', worker)
         self.assertIn("cache.put(request, response.clone())", worker)
         self.assertIn("const relativePath = url.pathname.slice(basePath.length);", worker)
 

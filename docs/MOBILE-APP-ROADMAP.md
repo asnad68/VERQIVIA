@@ -5,7 +5,7 @@
 
 ## Current repository state
 
-The current user interface is a responsive HTML/CSS/JavaScript website hosted on GitHub Pages. The PWA foundation is now added: a manifest, standards-sized generated PNG icons, an app-install guidance button on the home and verification pages, and a service worker with a network-only navigation policy and a clearly labelled offline fallback. It deliberately does not cache HTML pages, JSON records, or API responses. The foundation still requires successful public deployment and testing on real Android and iPhone devices. There is no separate native Android/iOS codebase yet.
+The current user interface is a responsive HTML/CSS/JavaScript website hosted on GitHub Pages. The PWA foundation is now added: a manifest, standards-sized generated PNG icons, an app-install guidance button on the home and verification pages, and a service worker with a network-only navigation policy and a clearly labelled offline fallback. It precaches only a dedicated offline notice and does not cache ordinary HTML pages, JSON records, or API responses. The foundation still requires successful public deployment and testing on real Android and iPhone devices. There is no separate native Android/iOS codebase yet.
 
 ## Why mobile matters
 

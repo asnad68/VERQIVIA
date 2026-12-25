@@ -1,7 +1,7 @@
 /* VERQIVIA PWA service worker.
- * Navigation and verification data are network-only. Only static asset types
- * are eligible for the small runtime cache; HTML, JSON and API responses are
- * deliberately excluded so an offline device cannot display stale claims as current.
+ * Regular page navigations and verification data are network-only. The sole
+ * cached HTML item is a dedicated offline notice; regular pages, JSON records,
+ * and API responses are deliberately excluded from caching.
  */
 "use strict";
 
@@ -58,8 +58,8 @@ self.addEventListener("fetch", (event) => {
   if (request.mode === "navigate") {
     event.respondWith((async () => {
       try {
-        // Never answer a page navigation with cached verification content.
-        return await fetch(request);
+        // Always bypass the HTTP cache for page navigations and verification pages.
+        return await fetch(request, { cache: "no-store" });
       } catch (_) {
         const cache = await caches.open(CACHE_NAME);
         const offline = await cache.match(OFFLINE_URL);
