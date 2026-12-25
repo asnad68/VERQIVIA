@@ -5,7 +5,7 @@
 
 ## Current repository state
 
-The current user interface is a responsive HTML/CSS/JavaScript website hosted on GitHub Pages. The PWA foundation is now added: a manifest, standards-sized generated PNG icons, an app-install guidance button on the home and verification pages, and a service worker with a network-only navigation policy and a clearly labelled offline fallback. It precaches only a dedicated offline notice and does not cache ordinary HTML pages, JSON records, or API responses. The foundation still requires successful public deployment and testing on real Android and iPhone devices. There is no separate native Android/iOS codebase yet.
+The current user interface is a responsive HTML/CSS/JavaScript website hosted on GitHub Pages. The PWA foundation is now added: a manifest, standards-sized generated PNG icons, and a device-aware installation panel on the home and verification pages. Android users see an Android symbol and browser installation action; iPhone/iPad users see a phone symbol and Safari Add to Home Screen instructions. A service worker provides a network-only navigation policy and a clearly labelled offline fallback. It precaches only a dedicated offline notice and does not cache ordinary HTML pages, JSON records, or API responses. The foundation still requires successful public deployment and testing on real Android and iPhone devices. There is no separate native Android/iOS codebase yet.
 
 ## Why mobile matters
 
@@ -21,7 +21,7 @@ The core VERQIVIA use case is to inspect a business identity and specific verifi
 
 ## Phase 2 — Installable PWA
 
-**Implementation status:** PWA foundation added; verify successful GitHub Pages deployment and real-device installation before calling it complete.
+**Implementation status:** device-aware Android/iPhone install panel added; verify successful GitHub Pages deployment and real-device presentation and installation before calling the PWA complete.
 
 The implementation includes:
 - site/manifest.webmanifest with application name, theme/background colors, start URL and display mode;

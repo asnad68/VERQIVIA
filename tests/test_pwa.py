@@ -42,6 +42,20 @@ class PwaSmokeTests(unittest.TestCase):
                 self.assertIn('name="theme-color"', html)
                 self.assertIn('rel="apple-touch-icon"', html)
 
+    def test_install_banner_has_android_iphone_and_generic_platform_identity(self):
+        register = (SITE / "assets" / "pwa-register.js").read_text(encoding="utf-8")
+        styles = (SITE / "assets" / "pwa.css").read_text(encoding="utf-8")
+        self.assertIn("isAppleMobile", register)
+        self.assertIn("isAndroid", register)
+        self.assertIn("Add VERQIVIA to iPhone", register)
+        self.assertIn("Install VERQIVIA on Android", register)
+        self.assertIn("pwa-android-icon", register)
+        self.assertIn("pwa-iphone-icon", register)
+        self.assertIn("beforeinstallprompt", register)
+        self.assertIn("Add to Home Screen", register)
+        self.assertIn(".pwa-platform-android", styles)
+        self.assertIn(".pwa-platform-iphone", styles)
+
     def test_offline_page_never_claims_to_verify_cached_records(self):
         offline = (SITE / "offline.html").read_text(encoding="utf-8").lower()
         self.assertIn("cannot refresh the current verification record", offline)
