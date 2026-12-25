@@ -100,6 +100,9 @@ class OrganizationRegistrationD1 {
           Object.assign(row, { domain_observation_hash: p[0], updated_at: p[1] });
           return { meta: { changes: 1 } };
         }
+        if (statement.startsWith("DELETE FROM verqivia_org_")) return { meta: { changes: 0 } };
+        if (statement.startsWith("DELETE FROM verqivia_organizations")) return { meta: { changes: 0 } };
+        if (statement.startsWith("UPDATE verqivia_org_invitations SET status='EXPIRED'")) return { meta: { changes: 0 } };
         throw new Error("Unexpected D1 run() statement: " + statement);
       },
       async batch(statements) {
