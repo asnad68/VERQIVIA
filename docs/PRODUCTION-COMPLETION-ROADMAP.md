@@ -27,7 +27,7 @@ A workstream may be marked **DONE — VERIFIED** only when its acceptance criter
 | P-02 | Cloudflare configuration backup and recovery | **BLOCKED / UNVERIFIED** — previous attempt returned HTTP 403 | Least-privilege access validated against the exact endpoints, successful encrypted configuration archive, secret re-provisioning inventory, and recovery drill |
 | P-03 | Data-controller identity, privacy and retention/deletion policy | **INCOMPLETE — external/legal decisions required** | Named responsible legal entity/controller, privacy contact, data map, lawful-basis assessment, processor/subprocessor and location inventory, retention schedule, tested deletion and backup-expiry procedure |
 | P-04 | Independent security assessment and penetration test | **NOT STARTED** | Independent scoped assessment, findings register, remediation evidence, retest and signed closure report |
-| P-05 | Continuous monitoring, outage history and automated alerts | **PARTIALLY IMPLEMENTED IN REPO — LIVE RUN NOT YET VERIFIED** — six-hour Worker/profile check plus GitHub incident issue automation was added; this is not 24/7 monitoring | A successful scheduled/manual run, proved alert creation and recovery, durable timestamped history, operational owner, escalation path and incident runbook |
+| P-05 | Continuous monitoring, outage history and automated alerts | **PARTIALLY IMPLEMENTED — live Worker/profile check and recovery-close path verified; failure/incident-creation branch not yet simulated** — six-hour cadence is not 24/7 monitoring | Safely exercise incident creation/recovery, durable timestamped history, operational owner, escalation path and incident runbook |
 | P-06 | Organization OIDC/SSO | **NOT CONFIGURED** | Registered OIDC client/issuer, strict Authorization Code + PKCE configuration, validated tokens and claims, organization mapping, tested role enforcement and session revocation |
 | P-07 | Custom domain `verqivia.ir` | **NOT VERIFIED** | GitHub Pages custom-domain setting and DNS records checked, certificate issued, HTTPS enforced, canonical/redirect behavior verified from outside the deployment environment |
 | P-08 | Voluntary real-organization pilot | **NOT RUN** | Written participant consent and scope, privacy/security gates met, human authority review, documented test results, participant feedback and approved case study wording |
@@ -90,7 +90,7 @@ This workstream requires an accountable legal entity and jurisdiction-specific a
 
 ### P-05 — Monitoring, outage history and automated alerts
 
-The website status page still performs browser-side, point-in-time checks. A repository workflow now additionally checks the deployed Cloudflare Worker readiness route and the synthetic profile route every six hours and is configured to create/update a GitHub incident issue on failure, then close it after a later successful check. This implementation has not yet been confirmed by a fresh successful workflow run and simulated failure/recovery cycle. It is periodic monitoring, not 24/7 monitoring, and GitHub Actions history is not a full external uptime service.
+The status page performs browser-side, point-in-time checks. A repository workflow additionally checks the deployed Cloudflare Worker readiness route and synthetic profile every six hours. The live check and recovery/incident-close job succeeded in [run #51824510025](https://github.com/asnad68/VERQIVIA/actions/runs/51824510025). The failure/incident-creation branch has not yet been deliberately simulated. This is periodic monitoring, not 24/7 monitoring, and GitHub Actions history is not a full external uptime service.
 
 **Remaining work:**
 1. Complete a successful scheduled or manual run against the actual deployed Worker.
@@ -190,8 +190,8 @@ The following implementation work supplements P-01 through P-09; it does not clo
 - [x] Add regression coverage for invitation URL path preservation, global public registration throttling, synthetic profile health checks, and OTP state rollback when an audit insert fails.
 - [x] Add Dependabot update proposals for GitHub Actions, Python, npm and Docker; add CodeQL workflows for JavaScript/TypeScript and Python; add CI parsing for all workflow YAML files.
 - [x] Add a documented manual branch-protection setup guide.
-- [ ] Verify the latest test suite, CodeQL runs, and gated deployment runs after these changes.
-- [ ] Enable and verify actual branch protection for `main` in GitHub Settings; the repository guide does not enable it.
-- [ ] Verify that the scheduled Worker health workflow runs successfully and prove its alert/recovery path.
+- [x] Verify the latest full test suite, CodeQL runs, and gated Cloudflare Worker deployment: [tests #51825277678](https://github.com/asnad68/VERQIVIA/actions/runs/51825277678), [CodeQL #51825277648](https://github.com/asnad68/VERQIVIA/actions/runs/51825277648), and [Worker deployment #51825242883](https://github.com/asnad68/VERQIVIA/actions/runs/51825242883). The latest main commit after the deployed Worker SHA changes tests only.
+- [ ] Enable and verify actual branch protection for main in GitHub Settings; the repository guide does not enable it.
+- [x] Verify the scheduled Worker health workflow and recovery/incident-close path: [run #51824510025](https://github.com/asnad68/VERQIVIA/actions/runs/51824510025). The failure/incident-creation branch remains untested.
 - [ ] Complete external/legal gates listed in P-01, P-02, P-03, P-04, P-06, P-07, P-08 and P-09.
 
