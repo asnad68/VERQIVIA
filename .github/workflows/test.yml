@@ -35,6 +35,8 @@ jobs:
           node --check tests/test_portal_auth.js
           node --check site/assets/app.js
           node --check site/assets/pwa-register.js
+          node --check site/assets/support.js
+          node --check site/assets/status.js
           node --check site/service-worker.js
           node --check site/organization.js
           node --check site/assets/company-confirmation.js

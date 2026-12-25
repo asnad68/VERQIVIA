@@ -74,6 +74,29 @@ class PublicSiteSmokeTests(unittest.TestCase):
             sitemap,
         )
 
+
+    def test_status_page_checks_live_readiness_and_demo_profile(self) -> None:
+        page = self.read("status.html")
+        script = self.read("assets/status.js")
+        self.assertIn("A live check is not an uptime guarantee", page)
+        self.assertIn("id=\"status-refresh\"", page)
+        self.assertIn("connect-src 'self' https://verqivia-company-review.asnad-jajarm.workers.dev", page)
+        self.assertIn('cache: "no-store"', script)
+        self.assertIn('credentials: "omit"', script)
+        self.assertIn('"/readyz"', script)
+        self.assertIn('"/v1/identity/NTH-000001/profile"', script)
+        self.assertIn("Promise.allSettled", script)
+
+    def test_shared_script_adds_skip_navigation_and_support_status_links(self) -> None:
+        script = self.read("assets/pwa-register.js")
+        self.assertIn("Skip to main content", script)
+        self.assertIn('mainContent.id = "main-content"', script)
+        self.assertIn('addNavLink("./support.html", "Support")', script)
+        self.assertIn('addNavLink("./status.html", "Status")', script)
+
+    def test_status_is_in_sitemap(self) -> None:
+        self.assertIn("https://asnad68.github.io/VERQIVIA/status.html", self.read("sitemap.xml"))
+
     def test_all_public_html_pages_have_complete_document_shell(self) -> None:
         html_files = sorted(SITE.glob("*.html"))
         self.assertTrue(html_files)

@@ -1,0 +1,63 @@
+name: VERQIVIA Site Quality Audit
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "site/**"
+      - ".github/workflows/site-quality.yml"
+  pull_request:
+    paths:
+      - "site/**"
+      - ".github/workflows/site-quality.yml"
+  workflow_dispatch:
+  schedule:
+    - cron: "23 5 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: "verqivia-site-quality-${{ github.ref }}"
+  cancel-in-progress: true
+
+jobs:
+  lighthouse:
+    name: Lighthouse quality report
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - name: Install pinned Lighthouse CLI
+        run: npm install --global lighthouse@13.9.1
+      - name: Start local static site
+        run: |
+          python3 -m http.server 4173 --directory site > /tmp/verqivia-http.log 2>&1 &
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:4173/ > /dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat /tmp/verqivia-http.log
+          exit 1
+      - name: Run Lighthouse on core public pages
+        run: |
+          mkdir -p lighthouse-reports
+          lighthouse http://127.0.0.1:4173/ --only-categories=accessibility,best-practices,seo,performance --output=json --output-path=lighthouse-reports/home.json --chrome-flags="--headless --no-sandbox --disable-dev-shm-usage"
+          lighthouse http://127.0.0.1:4173/verify.html?id=NTH-000001 --only-categories=accessibility,best-practices,seo,performance --output=json --output-path=lighthouse-reports/verify.json --chrome-flags="--headless --no-sandbox --disable-dev-shm-usage"
+          lighthouse http://127.0.0.1:4173/support.html --only-categories=accessibility,best-practices,seo,performance --output=json --output-path=lighthouse-reports/support.json --chrome-flags="--headless --no-sandbox --disable-dev-shm-usage"
+          lighthouse http://127.0.0.1:4173/organization.html --only-categories=accessibility,best-practices,seo,performance --output=json --output-path=lighthouse-reports/organization.json --chrome-flags="--headless --no-sandbox --disable-dev-shm-usage"
+      - name: Print report scores
+        run: |
+          node -e 'const fs=require("fs"); for (const f of fs.readdirSync("lighthouse-reports").filter(x=>x.endsWith(".json"))) { const r=JSON.parse(fs.readFileSync("lighthouse-reports/"+f,"utf8")); const s=Object.fromEntries(Object.entries(r.categories).map(([k,v])=>[k,v.score])); process.stdout.write(f+" "+JSON.stringify(s)+"\n"); }'
+      - name: Upload Lighthouse reports
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: verqivia-lighthouse-reports
+          path: lighthouse-reports/
+          if-no-files-found: warn
+          retention-days: 14

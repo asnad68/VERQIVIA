@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://verqivia-company-review.asnad-jajarm.workers.dev; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'">
+  <meta name="description" content="Check VERQIVIA public website delivery, API and demo profile availability in your browser.">
+  <meta property="og:title" content="System Status — VERQIVIA">
+  <meta property="og:description" content="Point-in-time checks for the VERQIVIA public website and controlled-pilot API.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://asnad68.github.io/VERQIVIA/status.html">
+  <link rel="canonical" href="https://asnad68.github.io/VERQIVIA/status.html">
+  <title>System Status — VERQIVIA</title>
+  <link rel="stylesheet" href="./assets/styles.css">
+  <link rel="stylesheet" href="./assets/status.css">
+  <meta name="theme-color" content="#171717">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="VERQIVIA">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="./assets/verqivia-icon.svg">
+  <link rel="apple-touch-icon" sizes="192x192" href="./assets/verqivia-icon-192.png">
+  <link rel="stylesheet" href="./assets/pwa.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+<header class="topbar">
+  <a class="brand" href="./">◇ VERQIVIA</a>
+  <nav aria-label="Primary">
+    <a href="./verify.html">Verify</a>
+    <a href="./organization.html">Organization</a>
+    <a href="./commercial.html">Commercial</a>
+    <a href="./support.html">Support</a>
+    <a class="active" href="./status.html">Status</a>
+    <a href="./security.html">Security</a>
+    <a href="https://github.com/asnad68/VERQIVIA" rel="noreferrer">Repository</a>
+  </nav>
+</header>
+<main id="main-content" class="shell status-shell">
+  <section class="hero status-hero">
+    <div class="eyebrow">VERQIVIA · SERVICE TRANSPARENCY</div>
+    <h1>What is working right now?</h1>
+    <p class="lead">Run a live check from this browser against the public website, the controlled-pilot API and one synthetic demo profile. Results describe this moment only.</p>
+    <div class="status-overall" id="status-overall" data-state="checking" role="status" aria-live="polite">
+      <span class="status-indicator" aria-hidden="true"></span>
+      <span id="status-overall-text">Checking VERQIVIA services…</span>
+    </div>
+    <div class="status-actions">
+      <button type="button" id="status-refresh">Check again</button>
+      <span class="note" id="status-last-checked">Last checked: not yet checked.</span>
+    </div>
+  </section>
+  <section class="status-list shell" aria-label="Live service checks">
+    <article class="status-card" data-check="website">
+      <div class="status-card-top"><h2>Public website</h2><span class="status-state">LOADED</span></div>
+      <p>This page has loaded successfully in your browser. This confirms only the current page load, not historical uptime.</p>
+    </article>
+    <article class="status-card" data-check="api">
+      <div class="status-card-top"><h2>API and database readiness</h2><span class="status-state" id="api-state">CHECKING</span></div>
+      <p id="api-detail">Checking the Worker readiness endpoint…</p>
+    </article>
+    <article class="status-card" data-check="profile">
+      <div class="status-card-top"><h2>Public demo profile route</h2><span class="status-state" id="profile-state">CHECKING</span></div>
+      <p id="profile-detail">Checking that the synthetic demo profile can be read…</p>
+    </article>
+  </section>
+  <section class="principles shell status-principles">
+    <div><div class="eyebrow">IMPORTANT LIMIT</div><h2>A live check is not an uptime guarantee.</h2></div>
+    <div>
+      <p>This page performs browser-side, read-only checks. It does not publish an uptime percentage, service-level agreement, incident history or independent security certification. A failed check may also be caused by a local connection, browser or origin restriction.</p>
+      <p>The profile check reads only the synthetic demonstration record <code>NTH-000001</code>. It does not represent a company-issued record.</p>
+      <p><a href="https://github.com/asnad68/VERQIVIA/actions/workflows/deploy-pages.yml" rel="noreferrer">Website deployment history</a> · <a href="https://github.com/asnad68/VERQIVIA/actions/workflows/deploy-cloudflare-company-review.yml" rel="noreferrer">API deployment history</a> · <a href="./security.html">Security information</a></p>
+    </div>
+  </section>
+</main>
+<footer class="footer shell">
+  <span>VERQIVIA · Controlled-pilot infrastructure · Point-in-time status checks only.</span>
+  <span><a href="./support.html">Support</a> · <a href="./privacy.html">Privacy</a> · <a href="./security.html">Security</a></span>
+</footer>
+<script src="./config.js"></script>
+<script src="./assets/status.js" defer></script>
+<script src="./assets/pwa-register.js" defer></script>
+</body>
+</html>

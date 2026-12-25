@@ -47,3 +47,12 @@ Operational incidents involving identity or billing records must be traceable to
 ## Production gate
 
 Before production use, alerts must be tested with a controlled failure rather than merely configured.
+
+
+## Public status dashboard
+
+The public page at `site/status.html` performs browser-side, read-only point-in-time checks against:
+- `GET /readyz` for Worker and D1 readiness;
+- `GET /v1/identity/NTH-000001/profile` for the synthetic demo profile route.
+
+These checks do **not** provide uptime history, continuous monitoring, alerting, an SLA or an independent security assessment. A failed browser check may also reflect a local network, CORS or client-side issue. The dashboard does not replace centralized monitoring or tested incident alerting.

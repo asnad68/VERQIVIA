@@ -13,6 +13,34 @@
       });
   }
 
+  // Accessibility and navigation shared by every public page.
+  const mainContent = document.querySelector("main");
+  if (mainContent && !mainContent.id) mainContent.id = "main-content";
+  if (mainContent && !document.querySelector(".skip-link")) {
+    const skipLink = document.createElement("a");
+    skipLink.className = "skip-link";
+    skipLink.href = "#main-content";
+    skipLink.textContent = "Skip to main content";
+    document.body.insertBefore(skipLink, document.body.firstChild);
+  }
+  const primaryNav = document.querySelector(".topbar nav");
+  if (primaryNav) {
+    const addNavLink = (href, label) => {
+      if (primaryNav.querySelector('a[href="' + href + '"]')) return;
+      const link = document.createElement("a");
+      link.href = href;
+      link.textContent = label;
+      primaryNav.appendChild(link);
+    };
+    addNavLink("./support.html", "Support");
+    addNavLink("./status.html", "Status");
+  } else if (mainContent && !mainContent.querySelector(".utility-links")) {
+    const links = document.createElement("p");
+    links.className = "utility-links";
+    links.innerHTML = '<a href="./status.html">Service status</a> · <a href="./support.html">Support VERQIVIA</a>';
+    mainContent.appendChild(links);
+  }
+
   const pathname = window.location.pathname;
   const isHome = /\/(?:index\.html)?$/.test(pathname);
   const isVerify = /\/verify\.html$/.test(pathname);
