@@ -140,6 +140,30 @@ class OrganizationRegistrationD1 {
         continue;
       }
 
+      if (sql.startsWith("UPDATE verqivia_org_auth_challenges SET attempts=attempts+1")) {
+        const row = this.challenges.get(p[0]);
+        const ok = row && !row.used_at && row.attempts === p[1] && row.attempts < 5;
+        if (ok) row.attempts += 1;
+        results.push({ meta: { changes: ok ? 1 : 0 } });
+        continue;
+      }
+
+      if (sql.startsWith("INSERT INTO verqivia_org_audit") && sql.includes("'AUTH_CODE_REJECTED'")) {
+        const row = this.challenges.get(p[5]);
+        const priorMutationSucceeded = Number(results.at(-1)?.meta?.changes || 0) === 1;
+        const ok = priorMutationSucceeded && row && !row.used_at && row.attempts === p[6];
+        if (ok) this.organizationAudit.push({
+          organization_id: p[0],
+          actor_user_id: p[1],
+          action: "AUTH_CODE_REJECTED",
+          target_id: p[2],
+          details_json: p[3],
+          occurred_at: p[4]
+        });
+        results.push({ meta: { changes: ok ? 1 : 0 } });
+        continue;
+      }
+
       if (sql.startsWith("INSERT INTO verqivia_identities")) {
         const ok = hasRedeemedChallenge(p[6], p[7], p[8]);
         if (ok) this.identities.set(p[0], {
@@ -216,6 +240,40 @@ function post(path, payload) {
     body: JSON.stringify(payload)
   });
 }
+
+test("incorrect organization OTP attempts increment the limit and append an audit event atomically", async () => {
+  const DB = new OrganizationRegistrationD1();
+  const challengeId = "challenge-invalid-code";
+  DB.challenges.set(challengeId, {
+    challenge_id: challengeId,
+    organization_id: "org-existing",
+    user_id: "user-existing",
+    invitation_id: null,
+    email: OWNER_EMAIL,
+    purpose: "LOGIN",
+    otp_hash: "not-the-hash-of-the-supplied-code",
+    expires_at: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
+    attempts: 0,
+    used_at: null,
+    redeemed_by_session_hash: null,
+    created_at: new Date().toISOString()
+  });
+  const response = await handleRequest(post("/v1/organization/login/verify", {
+    challenge_id: challengeId,
+    code: "12345678"
+  }), {
+    DB,
+    NOTHING_ORG_SELF_SERVICE_ENABLED: "true",
+    NOTHING_COMPANY_REVIEW_SECRET: ORG_SECRET
+  });
+
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).code, "ORGANIZATION_CODE_INVALID");
+  assert.equal(DB.challenges.get(challengeId).attempts, 1);
+  assert.equal(DB.organizationAudit.length, 1);
+  assert.equal(DB.organizationAudit[0].action, "AUTH_CODE_REJECTED");
+  assert.equal(DB.organizationAudit[0].target_id, challengeId);
+});
 
 test("a successful DNS and same-domain OTP flow creates one organization owner and a scoped identity record", async () => {
   const DB = new OrganizationRegistrationD1();
