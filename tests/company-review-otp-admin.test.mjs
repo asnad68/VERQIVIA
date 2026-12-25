@@ -12,6 +12,12 @@ class AdminQaD1 {
     this.events = [];
   }
 
+  async batch(statements) {
+    const results = [];
+    for (const statement of statements) results.push(await statement.run());
+    return results;
+  }
+
   prepare(sql) {
     const db = this;
     return {
