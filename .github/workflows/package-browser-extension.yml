@@ -13,7 +13,7 @@ jobs:
       - name: Build Chrome and Firefox packages
         run: python extension/build.py all
       - name: Attach packages to workflow
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: verqivia-browser-extension-release
           path: extension/dist/*.zip

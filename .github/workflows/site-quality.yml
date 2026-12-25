@@ -55,7 +55,7 @@ jobs:
           node -e 'const fs=require("fs"); for (const f of fs.readdirSync("lighthouse-reports").filter(x=>x.endsWith(".json"))) { const r=JSON.parse(fs.readFileSync("lighthouse-reports/"+f,"utf8")); const s=Object.fromEntries(Object.entries(r.categories).map(([k,v])=>[k,v.score])); process.stdout.write(f+" "+JSON.stringify(s)+"\n"); }'
       - name: Upload Lighthouse reports
         if: always()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: verqivia-lighthouse-reports
           path: lighthouse-reports/
