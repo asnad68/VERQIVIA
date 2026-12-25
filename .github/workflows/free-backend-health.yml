@@ -49,7 +49,15 @@ jobs:
           set -euo pipefail
           title="VERQIVIA automated service health alert"
           existing="$(gh issue list --state open --limit 100 --json number,title --jq '.[] | select(.title == "VERQIVIA automated service health alert") | .number' | head -n 1)"
-          body="The scheduled or manually requested VERQIVIA Worker health check failed.\n\nRun: $RUN_URL\nCommit: $GITHUB_SHA\n\nThis issue is created by monitoring automation. It contains no secrets. Check Worker readiness, the synthetic profile route and current GitHub Actions logs."
+          body="$(cat <<EOF
+The scheduled or manually requested VERQIVIA Worker health check failed.
+
+Run: $RUN_URL
+Commit: $GITHUB_SHA
+
+This issue is created by monitoring automation. It contains no secrets. Check Worker readiness, the synthetic profile route and current GitHub Actions logs.
+EOF
+)"
           if [ -n "$existing" ]; then
             gh issue comment "$existing" --body "$body"
           else
