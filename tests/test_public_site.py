@@ -59,7 +59,7 @@ class PublicSiteSmokeTests(unittest.TestCase):
         self.assertIn('id="support-interest-form"', page)
 
     def test_support_request_builder_is_local_only(self) -> None:
-        script = self.read("support.js")
+        script = self.read("assets/support.js")
         self.assertNotIn("fetch(", script)
         self.assertNotIn("XMLHttpRequest", script)
         self.assertNotIn("localStorage", script)
