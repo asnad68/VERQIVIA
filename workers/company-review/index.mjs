@@ -1062,6 +1062,15 @@ const ORG_SESSION_TTL_SECONDS = 4 * 60 * 60;
 const ORG_DOMAIN_CHALLENGE_SECONDS = 24 * 60 * 60;
 const ORG_SELF_SERVICE_STATES = new Set(["PENDING_DNS","PENDING_OWNER","ACTIVE","SUSPENDED"]);
 const ORG_ROLES = new Set(["OWNER","ADMIN","EDITOR","REVIEWER"]);
+const ORG_PUBLIC_MUTATION_PATHS = new Set([
+  "registration/start",
+  "registration/verify-domain",
+  "registration/verify-code",
+  "login/start",
+  "login/verify",
+  "invitations/accept/start",
+  "invitations/accept",
+]);
 const ORG_FREE_MAIL_DOMAINS = new Set([
   "gmail.com","googlemail.com","outlook.com","hotmail.com","live.com","msn.com",
   "yahoo.com","yahoo.co.uk","yahoo.de","yahoo.fr","yahoo.co.jp","icloud.com",
@@ -1108,6 +1117,7 @@ function requireOrgRole(session, roles) {
 async function orgRateLimit(request, env, scope, subject, maximum, windowSeconds = 3600) {
   const ip = String(request.headers.get("CF-Connecting-IP") || "unknown").slice(0, 100);
   const pepper = String(env.NOTHING_COMPANY_REVIEW_SECRET || "");
+  if (pepper.length < 32) throw new ApiError(503, "ORGANIZATION_AUTH_NOT_CONFIGURED", "Organization rate limiting is not configured.");
   const bucket = await hashHex(pepper + "|" + scope + "|" + ip + "|" + String(subject).toLowerCase());
   const db = database(env);
   const now = nowIso();
@@ -1122,6 +1132,23 @@ async function orgRateLimit(request, env, scope, subject, maximum, windowSeconds
   if (Number(count?.request_count || 0) > maximum) {
     throw new ApiError(429, "ORGANIZATION_RATE_LIMITED", "Too many attempts. Try again after the rate-limit window.");
   }
+}
+
+async function cleanupExpiredOrganizationArtifacts(db, now = nowIso()) {
+  // Retention of short-lived security artifacts is bounded, while durable identity
+  // and audit history is not deleted by this helper. These are technical TTLs,
+  // not a substitute for the pending legal privacy/retention policy.
+  const cutoff = (days) => new Date(Date.parse(now) - days * 24 * 60 * 60 * 1000).toISOString();
+  await db.prepare("DELETE FROM verqivia_org_auth_challenges WHERE expires_at <= ?").bind(cutoff(7)).run();
+  await db.prepare("DELETE FROM verqivia_org_sessions WHERE (expires_at <= ? OR revoked_at IS NOT NULL AND revoked_at <= ?)").bind(cutoff(30), cutoff(30)).run();
+  await db.prepare("DELETE FROM verqivia_org_rate_limits WHERE window_started_at <= ?").bind(cutoff(7)).run();
+  await db.prepare("UPDATE verqivia_org_invitations SET status='EXPIRED' WHERE status='PENDING' AND expires_at <= ?").bind(now).run();
+  await db.prepare("DELETE FROM verqivia_org_invitations WHERE status IN ('EXPIRED','REVOKED','ACCEPTED') AND expires_at <= ? AND created_at <= ?")
+    .bind(cutoff(30), cutoff(30)).run();
+  await db.prepare(
+    "DELETE FROM verqivia_organizations WHERE state IN ('PENDING_DNS','PENDING_OWNER') AND updated_at <= ? " +
+    "AND NOT EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE organization_id=verqivia_organizations.organization_id)"
+  ).bind(cutoff(30)).run();
 }
 function dnsTxtValue(value) {
   const raw = String(value || "").trim();
@@ -1518,9 +1545,18 @@ async function organizationLogout(request, env) {
   const session = await orgSession(request, env);
   const db = database(env);
   const now = nowIso();
-  await db.prepare("UPDATE verqivia_org_sessions SET revoked_at=? WHERE session_hash=? AND revoked_at IS NULL")
-    .bind(now, session.session_hash).run();
-  await writeOrgAudit(db, session.organization_id, session.user_id, "USER_LOGOUT", session.user_id);
+  const results = await db.batch([
+    db.prepare("UPDATE verqivia_org_sessions SET revoked_at=? WHERE session_hash=? AND revoked_at IS NULL")
+      .bind(now, session.session_hash),
+    db.prepare(
+      "INSERT INTO verqivia_org_audit(organization_id,actor_user_id,action,target_id,details_json,occurred_at) " +
+      "SELECT ?,?,'USER_LOGOUT',?,'{}',? WHERE EXISTS " +
+      "(SELECT 1 FROM verqivia_org_sessions WHERE session_hash=? AND revoked_at=?)"
+    ).bind(session.organization_id, session.user_id, session.user_id, now, session.session_hash, now),
+  ]);
+  if (Number(results?.[0]?.meta?.changes || 0) !== 1 || Number(results?.[1]?.meta?.changes || 0) !== 1) {
+    throw new ApiError(409, "SESSION_LOGOUT_CONFLICT", "The session changed before logout could be recorded. Reload and try again.");
+  }
   return { status: "signed_out" };
 }
 async function organizationProfileRead(request, env) {
@@ -1637,15 +1673,47 @@ async function organizationInviteCreate(request, env, payload) {
   const tokenHash = await hashHex(token);
   const now = nowIso();
   const expiresAt = plusDays(now, 3);
-  const origin = new URL(String(env.NOTHING_PUBLIC_SITE_ORIGIN || "https://verqivia.ir"));
-  const inviteUrl = origin.origin + "/organization.html#invite=" + invitationId + "&token=" + token;
+  let origin;
+  try { origin = new URL(String(env.NOTHING_PUBLIC_SITE_ORIGIN || "").trim()); }
+  catch { throw new ApiError(503, "PUBLIC_SITE_NOT_CONFIGURED", "The public organization workspace URL is not configured."); }
+  if (origin.protocol !== "https:" || !origin.hostname || origin.username || origin.password || origin.search || origin.hash) {
+    throw new ApiError(503, "PUBLIC_SITE_NOT_CONFIGURED", "The public organization workspace must use a configured HTTPS origin/path.");
+  }
+  origin.pathname = origin.pathname.endsWith("/") ? origin.pathname : origin.pathname + "/";
+  const inviteTarget = new URL("organization.html", origin);
+  inviteTarget.hash = "invite=" + encodeURIComponent(invitationId) + "&token=" + encodeURIComponent(token);
+  const inviteUrl = inviteTarget.toString();
   const textBody = "You have been invited to the VERQIVIA organization workspace for " + session.organization_name + ".\n\nOpen this private invitation link: " + inviteUrl + "\n\nThe link expires in 3 days. You must verify access to this organization's email domain with a separate one-time code. The role offered is " + role + ".";
   const htmlBody = "<p>You have been invited to the VERQIVIA organization workspace for <strong>" + htmlEscape(session.organization_name) + "</strong>.</p><p><a href=\"" + htmlEscape(inviteUrl) + "\">Open private invitation</a></p><p>The link expires in 3 days. You must verify access to this organization's email domain with a separate one-time code. Role: <strong>" + htmlEscape(role) + "</strong>.</p>";
-  await sendEmail(env, email, "Invitation to the VERQIVIA organization workspace", textBody, htmlBody);
-  await db.prepare(
-    "INSERT INTO verqivia_org_invitations(invitation_id,organization_id,email,role,token_hash,status,expires_at,invited_by,created_at,accepted_at) VALUES(?,?,?,?,?,'PENDING',?,?,?,NULL)"
-  ).bind(invitationId, session.organization_id, email, role, tokenHash, expiresAt, session.user_id, now).run();
-  await writeOrgAudit(db, session.organization_id, session.user_id, "USER_INVITED", invitationId, { email_hint: maskOrganizationEmail(email), role });
+  const inviteAudit = canonicalJson({ email_hint: maskOrganizationEmail(email), role });
+  const created = await db.batch([
+    db.prepare(
+      "INSERT INTO verqivia_org_invitations(invitation_id,organization_id,email,role,token_hash,status,expires_at,invited_by,created_at,accepted_at) VALUES(?,?,?,?,?,'PENDING',?,?,?,NULL)"
+    ).bind(invitationId, session.organization_id, email, role, tokenHash, expiresAt, session.user_id, now),
+    db.prepare(
+      "INSERT INTO verqivia_org_audit(organization_id,actor_user_id,action,target_id,details_json,occurred_at) " +
+      "SELECT ?,?,'USER_INVITED',?,?,? WHERE EXISTS " +
+      "(SELECT 1 FROM verqivia_org_invitations WHERE invitation_id=? AND status='PENDING' AND created_at=?)"
+    ).bind(session.organization_id, session.user_id, invitationId, inviteAudit, now, invitationId, now),
+  ]);
+  if (Number(created?.[0]?.meta?.changes || 0) !== 1 || Number(created?.[1]?.meta?.changes || 0) !== 1) {
+    throw new ApiError(503, "INVITATION_AUDIT_FAILED", "The invitation could not be recorded safely. No invitation email was sent.");
+  }
+  try {
+    await sendEmail(env, email, "Invitation to the VERQIVIA organization workspace", textBody, htmlBody);
+  } catch (error) {
+    const failedAt = nowIso();
+    await db.batch([
+      db.prepare("UPDATE verqivia_org_invitations SET status='REVOKED' WHERE invitation_id=? AND status='PENDING'")
+        .bind(invitationId),
+      db.prepare(
+        "INSERT INTO verqivia_org_audit(organization_id,actor_user_id,action,target_id,details_json,occurred_at) " +
+        "SELECT ?,?,'INVITATION_DELIVERY_FAILED',?,?,? WHERE EXISTS " +
+        "(SELECT 1 FROM verqivia_org_invitations WHERE invitation_id=? AND status='REVOKED')"
+      ).bind(session.organization_id, session.user_id, invitationId, canonicalJson({ error_code: error.code || "EMAIL_PROVIDER_UNAVAILABLE" }), failedAt, invitationId),
+    ]);
+    throw error;
+  }
   return { status: "invitation_sent", invitation_id: invitationId, email_hint: maskOrganizationEmail(email), role, expires_at: expiresAt };
 }
 async function getValidOrgInvitation(db, invitationId, token) {
@@ -1716,9 +1784,20 @@ async function organizationUserRoleChange(request, env, payload) {
   const target = await db.prepare("SELECT user_id,role,status FROM verqivia_org_users WHERE organization_id=? AND user_id=?").bind(session.organization_id, targetUserId).first();
   if (!target || target.status !== "ACTIVE") throw new ApiError(404, "ORGANIZATION_USER_NOT_FOUND", "The organization user was not found.");
   if (target.role === "OWNER") throw new ApiError(403, "OWNER_ROLE_PROTECTED", "The owner role cannot be changed through this endpoint.");
-  await db.prepare("UPDATE verqivia_org_users SET role=?,updated_at=? WHERE organization_id=? AND user_id=? AND status='ACTIVE'")
-    .bind(role, nowIso(), session.organization_id, targetUserId).run();
-  await writeOrgAudit(db, session.organization_id, session.user_id, "USER_ROLE_CHANGED", targetUserId, { from: target.role, to: role });
+  const now = nowIso();
+  const details = canonicalJson({ from: target.role, to: role });
+  const results = await db.batch([
+    db.prepare("UPDATE verqivia_org_users SET role=?,updated_at=? WHERE organization_id=? AND user_id=? AND status='ACTIVE' AND role=?")
+      .bind(role, now, session.organization_id, targetUserId, target.role),
+    db.prepare(
+      "INSERT INTO verqivia_org_audit(organization_id,actor_user_id,action,target_id,details_json,occurred_at) " +
+      "SELECT ?,?,'USER_ROLE_CHANGED',?,?,? WHERE EXISTS " +
+      "(SELECT 1 FROM verqivia_org_users WHERE organization_id=? AND user_id=? AND status='ACTIVE' AND role=? AND updated_at=?)"
+    ).bind(session.organization_id, session.user_id, targetUserId, details, now, session.organization_id, targetUserId, role, now),
+  ]);
+  if (Number(results?.[0]?.meta?.changes || 0) !== 1 || Number(results?.[1]?.meta?.changes || 0) !== 1) {
+    throw new ApiError(409, "ORGANIZATION_USER_CHANGED", "The member changed before the role update could be audited. Reload the member list.");
+  }
   return { status: "role_updated", user_id: targetUserId, role };
 }
 async function organizationUserRevoke(request, env, payload) {
@@ -1732,13 +1811,21 @@ async function organizationUserRevoke(request, env, payload) {
   if (target.role === "OWNER") throw new ApiError(403, "OWNER_ROLE_PROTECTED", "The organization owner cannot be revoked. Use a reviewed ownership-transfer process.");
   if (session.role === "ADMIN" && target.role === "ADMIN") throw new ApiError(403, "ADMIN_CANNOT_REVOKE_ADMIN", "Only the organization owner may revoke another administrator.");
   const now = nowIso();
-  await db.batch([
-    db.prepare("UPDATE verqivia_org_users SET status='REVOKED',updated_at=? WHERE organization_id=? AND user_id=? AND status='ACTIVE'")
-      .bind(now, session.organization_id, targetUserId),
+  const details = canonicalJson({ role: target.role });
+  const results = await db.batch([
+    db.prepare("UPDATE verqivia_org_users SET status='REVOKED',updated_at=? WHERE organization_id=? AND user_id=? AND status='ACTIVE' AND role=?")
+      .bind(now, session.organization_id, targetUserId, target.role),
     db.prepare("UPDATE verqivia_org_sessions SET revoked_at=? WHERE organization_id=? AND user_id=? AND revoked_at IS NULL")
-      .bind(now, session.organization_id, targetUserId)
+      .bind(now, session.organization_id, targetUserId),
+    db.prepare(
+      "INSERT INTO verqivia_org_audit(organization_id,actor_user_id,action,target_id,details_json,occurred_at) " +
+      "SELECT ?,?,'USER_REVOKED',?,?,? WHERE EXISTS " +
+      "(SELECT 1 FROM verqivia_org_users WHERE organization_id=? AND user_id=? AND status='REVOKED' AND updated_at=?)"
+    ).bind(session.organization_id, session.user_id, targetUserId, details, now, session.organization_id, targetUserId, now),
   ]);
-  await writeOrgAudit(db, session.organization_id, session.user_id, "USER_REVOKED", targetUserId, { role: target.role });
+  if (Number(results?.[0]?.meta?.changes || 0) !== 1 || Number(results?.[2]?.meta?.changes || 0) !== 1) {
+    throw new ApiError(409, "ORGANIZATION_USER_CHANGED", "The member changed before revocation could be audited. Reload the member list.");
+  }
   return { status: "user_revoked", user_id: targetUserId };
 }
 async function organizationAuditRead(request, env) {
@@ -1760,6 +1847,11 @@ async function handleOrganizationApi(request, env, parts) {
   const path = parts.slice(2).join("/");
   const method = request.method;
   if (method === "POST") {
+    if (ORG_PUBLIC_MUTATION_PATHS.has(path)) {
+      // A caller-controlled email/domain is not enough as the only throttling key.
+      await orgRateLimit(request, env, "org-public-mutations", "all-public-write-routes", 60, 3600);
+      await cleanupExpiredOrganizationArtifacts(database(env));
+    }
     const payload = await readJson(request);
     if (path === "registration/start") return { data: await organizationRegistrationStart(request, env, payload) };
     if (path === "registration/verify-domain") return { data: await organizationRegistrationVerifyDomain(request, env, payload) };
