@@ -7,8 +7,10 @@ from urllib.error import HTTPError
 from io import BytesIO
 
 from scripts.check_backend_health import (
+    check_demo_profile,
     check_readiness,
     normalize_origin,
+    response_is_demo_profile,
     response_is_ready,
 )
 
@@ -50,6 +52,45 @@ class BackendHealthCheckTests(unittest.TestCase):
         self.assertEqual(response_is_ready(200, {"status": "ready", "database": True}), (True, "READY"))
         self.assertEqual(response_is_ready(200, {"status": "ready", "database": False}), (False, "DATABASE_NOT_READY"))
         self.assertEqual(response_is_ready(503, {"status": "ready", "database": True}), (False, "HTTP_503"))
+
+    def test_demo_profile_requires_exact_synthetic_identity(self):
+        good = {
+            "data": {
+                "verqivia_id": "NTH-000001",
+                "profile_type": "VERQIVIA-PORTABLE-VERIFICATION-PROFILE",
+            }
+        }
+        self.assertEqual(response_is_demo_profile(200, good), (True, "PROFILE_OK"))
+        self.assertEqual(
+            response_is_demo_profile(200, {"data": {**good["data"], "verqivia_id": "NTH-999999"}}),
+            (False, "PROFILE_ID_MISMATCH"),
+        )
+        self.assertEqual(response_is_demo_profile(200, {"data": {}}), (False, "PROFILE_ID_MISMATCH"))
+        self.assertEqual(response_is_demo_profile(503, good), (False, "PROFILE_HTTP_503"))
+
+    def test_demo_profile_check_uses_fixed_read_only_route(self):
+        seen = {}
+
+        def opener(request, timeout):
+            seen["url"] = request.full_url
+            seen["method"] = request.get_method()
+            seen["cache_control"] = request.get_header("Cache-control")
+            return FakeResponse(200, {
+                "data": {
+                    "verqivia_id": "NTH-000001",
+                    "profile_type": "VERQIVIA-PORTABLE-VERIFICATION-PROFILE",
+                }
+            })
+
+        result = check_demo_profile("https://example.workers.dev", opener=opener)
+        self.assertEqual(result, (True, "PROFILE_OK"))
+        self.assertEqual(seen["url"], "https://example.workers.dev/v1/identity/NTH-000001/profile")
+        self.assertEqual(seen["method"], "GET")
+        self.assertEqual(seen["cache_control"], "no-store")
+
+    def test_demo_profile_check_rejects_malformed_origin_before_request(self):
+        with self.assertRaises(ValueError):
+            check_demo_profile("http://example.workers.dev")
 
     def test_retries_transient_http_error_then_succeeds(self):
         calls = {"count": 0}
