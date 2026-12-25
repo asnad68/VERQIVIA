@@ -1271,13 +1271,27 @@ async function makeOrgCodeChallenge(request, env, details) {
     "<p>Your one-time VERQIVIA organization access code is:</p><p style=\"font-size:28px;font-weight:700;letter-spacing:5px\">" +
     htmlEscape(code) + "</p><p>It expires in 10 minutes. Do not share it.</p>" +
     "<p>This code only proves access to this email address; it does not prove legal authority or confirm business claims.</p>";
-  await sendEmail(env, details.email, "Your VERQIVIA organization access code", textBody, htmlBody);
+  // Persist the challenge before delivery; otherwise a delivered code could be unusable
+  // if the database write failed after the email provider accepted the message.
   await db.prepare(
     "INSERT INTO verqivia_org_auth_challenges(challenge_id,organization_id,user_id,invitation_id,email,purpose,otp_hash,expires_at,attempts,used_at,created_at) VALUES(?,?,?,?,?,?,?,?,0,NULL,?)"
   ).bind(
     challengeId, details.organizationId || null, details.userId || null,
     details.invitationId || null, details.email, details.purpose, otpHash, expiresAt, now
   ).run();
+  try {
+    await sendEmail(env, details.email, "Your VERQIVIA organization access code", textBody, htmlBody);
+  } catch (error) {
+    // Never leave an OTP valid when delivery failed or the provider's result was ambiguous.
+    try {
+      await db.prepare("UPDATE verqivia_org_auth_challenges SET used_at=? WHERE challenge_id=? AND used_at IS NULL")
+        .bind(nowIso(), challengeId).run();
+    } catch {
+      // The challenge remains inaccessible to the caller because no challenge ID was returned.
+      // Expiry cleanup will remove it once the database is available again.
+    }
+    throw error;
+  }
   return { challenge_id: challengeId, expires_at: expiresAt, email_hint: maskOrganizationEmail(details.email) };
 }
 async function codeHashFor(env, challengeId, code) {
