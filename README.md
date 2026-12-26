@@ -91,6 +91,8 @@ See:
 - `docs/PRODUCTION-COMPLETION-ROADMAP.md` — the nine mandatory production gates, workstream acceptance criteria, dependencies and evidence required to close them.
 - `.github/BRANCH-PROTECTION-SETUP.md` — repository UI steps to protect `main`; the actual branch rule still has to be enabled and verified in GitHub Settings.
 - `docs/COMPANY-CONFIRMATION-OUTREACH.md` — company-review states, no-DNS manual review, official contact safeguards, and evidence requirements.
+- `docs/INVESTOR-OVERVIEW.md` — non-confidential investor/strategic-partner overview with current product evidence and open readiness gates.
+- `docs/DESIGN-PARTNER-PILOT.md` — a bounded six-week evaluation proposal with measurable success criteria and data-handling safeguards.
 
 ### Why this can matter to a large company
 
