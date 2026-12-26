@@ -52,10 +52,27 @@ jobs:
           AUTH_HEADER="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
           TMP="/tmp/verqivia-cloudflare"
           api_get() {
-            local url="$1" out="$2" label="$3" http
+            local url="$1" out="$2" label="$3" http permission_hint
             http="$(curl --silent --show-error -o "$out" -w '%{http_code}' -H "$AUTH_HEADER" "$url")"
+            case "$label" in
+              "the verqivia.ir zone"|"zone details")
+                permission_hint="Zone Read at Zone scope for verqivia.ir"
+                ;;
+              "DNS records")
+                permission_hint="DNS Read at Zone scope for verqivia.ir"
+                ;;
+              "Worker settings")
+                permission_hint="Workers Scripts Read at Account scope for the configured Cloudflare account"
+                ;;
+              "Worker routes")
+                permission_hint="Workers Routes Read at Zone scope for verqivia.ir"
+                ;;
+              *)
+                permission_hint="the endpoint's documented read-only permission"
+                ;;
+            esac
             if [[ "$http" != "200" ]] || ! jq -e '.success == true' "$out" >/dev/null 2>&1; then
-              echo "::error::Could not read $label (HTTP $http). The existing Cloudflare token may need read-only permissions for Zone, DNS, Workers Scripts, and Workers Routes. No artifact was uploaded."
+              echo "::error::Could not read $label (HTTP $http). Check the dedicated CLOUDFLARE_BACKUP_API_TOKEN for $permission_hint. Do not grant write access to solve a read-only backup failure. No artifact was uploaded."
               exit 1
             fi
           }
