@@ -107,7 +107,7 @@ VERQIVIA is an experimental verification-layer project, not a government registr
 
 ### Still external / not yet evidenced
 - A live D1 export using the actual Cloudflare credentials has not yet been completed and the backup/restore process has not been tested against a separate Cloudflare D1 recovery database.
-- The Cloudflare configuration backup workflow previously encountered an HTTP 403 permission failure; no fresh successful configuration artifact is claimed here.
+- The Cloudflare configuration backup failure is now localized to the DNS-records endpoint (HTTP 403); Cloudflare documents `DNS Read` as the required least-privilege read scope. The workflow now emits endpoint-specific permission guidance. The later Worker-settings/routes scopes remain untested, and no fresh successful configuration artifact is claimed. See [run #51653507134](https://github.com/asnad68/VERQIVIA/actions/runs/51653507134) and the [production roadmap](PRODUCTION-COMPLETION-ROADMAP.md).
 - A production data controller/legal entity, privacy contact, lawful-basis assessment, retention schedule, deletion workflow and subprocessor/data-location inventory still need to be established.
 - The current GitHub Pages static host cannot enforce all production HTTP response headers through meta CSP. A response-header-capable production hosting/gateway layer is still needed for those controls.
 - No independent penetration test, ASVS assessment, cryptographic key-custody review or human WCAG 2.2 AA audit has been performed.
@@ -119,7 +119,7 @@ VERQIVIA is an experimental verification-layer project, not a government registr
 The nine outstanding workstreams have been promoted to a formal, evidence-driven completion plan:
 
 1. Live D1 export and restore into a separate recovery database.
-2. Cloudflare configuration backup, including resolution of the previously observed HTTP 403.
+2. Cloudflare configuration backup, including a successful run after adding the documented least-privilege `DNS Read` permission and validating the later endpoint scopes.
 3. Responsible legal entity/data controller, privacy contact, lawful-basis assessment, retention and deletion controls.
 4. Independent security assessment and penetration test.
 5. Continuous external monitoring, durable outage history and tested automatic alerts.
