@@ -263,7 +263,17 @@
     byId("org-public-record-link").href =
       "./verify.html?id=" + encodeURIComponent(session.organization.identity_id);
     await loadProfile();
-    await loadDisputes();
+    try {
+      await loadDisputes();
+    } catch (error) {
+      // A brief Pages/Worker deployment mismatch must not break existing workspace access.
+      // Authentication failures still abort because api() clears accessToken on HTTP 401.
+      if (!accessToken) throw error;
+      const list = byId("org-disputes-list");
+      list.replaceChildren();
+      addText(list, "p", "Claim case tracking is temporarily unavailable. Your organization profile remains available; refresh this page later.", "note");
+      setStatus("org-dispute-submit-status", error.message, "error");
+    }
     const canManageTeam = ["OWNER", "ADMIN"].includes(session.user.role);
     byId("org-members-section").hidden = !canManageTeam;
     byId("org-audit-section").hidden = !canManageTeam;
