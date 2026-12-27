@@ -82,7 +82,7 @@ class OpenApiContractTests(unittest.TestCase):
             profile["profile_type"],
             "VERQIVIA-PORTABLE-VERIFICATION-PROFILE",
         )
-        self.assertEqual(profile["profile_version"], "0.2-draft")
+        self.assertEqual(profile["profile_version"], "0.3-draft")
         self.assertRegex(profile["verqivia_id"], r"^NTH-[0-9]{6}$")
 
     def test_identity_operation_has_cache_and_error_contract(self) -> None:

@@ -1,6 +1,6 @@
 {
   "profile_type": "VERQIVIA-PORTABLE-VERIFICATION-PROFILE",
-  "profile_version": "0.2-draft",
+  "profile_version": "0.3-draft",
   "verqivia_id": "NTH-000002",
   "subject": {
     "name": "Space Exploration Technologies Corp.",
@@ -34,6 +34,13 @@
         "evaluated_at": "2026-12-11T00:00:00Z",
         "valid_from": "2026-12-11T00:00:00Z",
         "valid_until": "2027-01-10T00:00:00Z"
+      },
+      "evidence_provenance": {
+        "status": "PROVENANCE_COMPLETE",
+        "evidence_count": 1,
+        "complete_count": 1,
+        "missing": [],
+        "interpretation": "This assessment checks whether the recommended source-attribution fields are populated. It does not authenticate the publisher, prove that a source is authoritative, or establish that a claim is true."
       }
     },
     {
@@ -52,6 +59,13 @@
         "evaluated_at": "2026-12-11T00:00:00Z",
         "valid_from": "2026-12-11T00:00:00Z",
         "valid_until": "2027-01-10T00:00:00Z"
+      },
+      "evidence_provenance": {
+        "status": "PROVENANCE_COMPLETE",
+        "evidence_count": 1,
+        "complete_count": 1,
+        "missing": [],
+        "interpretation": "This assessment checks whether the recommended source-attribution fields are populated. It does not authenticate the publisher, prove that a source is authoritative, or establish that a claim is true."
       }
     },
     {
@@ -71,6 +85,13 @@
         "evaluated_at": "2026-12-11T00:00:00Z",
         "valid_from": "2026-12-11T00:00:00Z",
         "valid_until": "2027-01-10T00:00:00Z"
+      },
+      "evidence_provenance": {
+        "status": "PROVENANCE_COMPLETE",
+        "evidence_count": 2,
+        "complete_count": 2,
+        "missing": [],
+        "interpretation": "This assessment checks whether the recommended source-attribution fields are populated. It does not authenticate the publisher, prove that a source is authoritative, or establish that a claim is true."
       }
     }
   ],
