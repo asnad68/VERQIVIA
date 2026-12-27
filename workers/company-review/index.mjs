@@ -2387,7 +2387,9 @@ export async function handleRequest(request, env) {
         await database(env).prepare("SELECT 1 AS ok FROM company_confirmation_requests LIMIT 1").first();
         await database(env).prepare("SELECT 1 AS ok FROM verqivia_organizations LIMIT 1").first();
         await database(env).prepare("SELECT 1 AS ok FROM verqivia_org_sessions LIMIT 1").first();
-        return jsonResponse({ status: "ready", database: true, identity_api: true, organization_api: true }, 200, corsHeaders);
+        await database(env).prepare("SELECT 1 AS ok FROM verqivia_claim_disputes LIMIT 1").first();
+        await database(env).prepare("SELECT 1 AS ok FROM verqivia_claim_dispute_events LIMIT 1").first();
+        return jsonResponse({ status: "ready", database: true, identity_api: true, organization_api: true, claim_disputes: true }, 200, corsHeaders);
       } catch {
         return jsonResponse(errorPayload(503, "DATABASE_NOT_READY", "The required VERQIVIA D1 schema is not ready."), 503, corsHeaders);
       }
