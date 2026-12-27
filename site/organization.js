@@ -465,7 +465,6 @@
             ? payload.evidence_urls
             : (payload.evidence_url ? [payload.evidence_url] : []);
           addEvidenceLinks(item, urls);
-          item.style.minWidth = "0";
           historyContent.appendChild(item);
         }
         if (!result.events?.length) addText(historyContent, "p", "No case events are available.", "note");
