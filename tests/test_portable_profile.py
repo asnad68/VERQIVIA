@@ -134,10 +134,6 @@ class PortableProfileTests(unittest.TestCase):
             )
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
     def test_source_age_is_unassessed_when_procedure_has_no_explicit_policy(self):
         profile = build_portable_profile(
             self.identity,
@@ -228,3 +224,7 @@ if __name__ == "__main__":
                 evidence_records=self.evidence,
                 procedure_registry=registry,
             )
+
+
+if __name__ == "__main__":
+    unittest.main()

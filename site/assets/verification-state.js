@@ -152,6 +152,9 @@
       if (!record) return { evidence_id: id, state: "UNRESOLVED" };
       const rule = policy[record.type];
       const accessed = record.source?.accessed_at;
+      if (typeof accessed === "string" && !Number.isNaN(new Date(accessed).getTime()) && new Date(accessed).getTime() > now.getTime()) {
+        return { evidence_id: id, state: "FUTURE_TIMESTAMP", accessed_at: accessed, age_seconds: -1 };
+      }
       if (!rule || !Number.isSafeInteger(rule.max_age_seconds) || rule.max_age_seconds < 1) {
         return { evidence_id: id, state: "POLICY_NOT_CONFIGURED", accessed_at: accessed || null };
       }
@@ -159,7 +162,6 @@
         return { evidence_id: id, state: "UNKNOWN_TIMESTAMP" };
       }
       const age = Math.floor((now.getTime() - new Date(accessed).getTime()) / 1000);
-      if (age < 0) return { evidence_id: id, state: "FUTURE_TIMESTAMP", accessed_at: accessed, age_seconds: age };
       return {
         evidence_id: id,
         state: age > rule.max_age_seconds ? "STALE" : "FRESH",

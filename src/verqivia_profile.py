@@ -156,18 +156,18 @@ def _evidence_freshness_assessment(
 
         if isinstance(accessed_at, str) and accessed_at.strip():
             checked = _utc_datetime(accessed_at)
-            age_seconds = int((current - checked).total_seconds())
+            age_seconds = -1 if checked > current else int((current - checked).total_seconds())
             detail["accessed_at"] = accessed_at
             detail["age_seconds"] = age_seconds
         else:
             age_seconds = None
 
-        if not isinstance(policy, Mapping):
+        if age_seconds is not None and age_seconds < 0:
+            detail["state"] = "FUTURE_TIMESTAMP"
+        elif not isinstance(policy, Mapping):
             detail["state"] = "POLICY_NOT_CONFIGURED"
         elif age_seconds is None:
             detail["state"] = "UNKNOWN_TIMESTAMP"
-        elif age_seconds < 0:
-            detail["state"] = "FUTURE_TIMESTAMP"
         else:
             max_age_seconds = policy["max_age_seconds"]
             detail["max_age_seconds"] = max_age_seconds
