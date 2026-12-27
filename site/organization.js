@@ -435,6 +435,49 @@
     addText(row, "p", dispute.description);
     if (dispute.proposed_correction) addText(row, "p", "Suggested correction: " + dispute.proposed_correction);
     addEvidenceLinks(row, dispute.evidence_urls);
+    const history = document.createElement("details");
+    history.className = "org-dispute-history";
+    const historySummary = document.createElement("summary");
+    historySummary.textContent = "View full case event history";
+    const historyContent = document.createElement("div");
+    historyContent.className = "org-dispute-history-content";
+    history.append(historySummary, historyContent);
+    let historyLoaded = false;
+    let historyLoading = false;
+    history.addEventListener("toggle", async () => {
+      if (!history.open || historyLoaded || historyLoading) return;
+      historyLoading = true;
+      historyContent.replaceChildren();
+      addText(historyContent, "p", "Loading case events…", "note");
+      try {
+        const result = await api("/v1/organization/claim-disputes/" + encodeURIComponent(dispute.dispute_id));
+        historyContent.replaceChildren();
+        for (const event of result.events || []) {
+          const item = document.createElement("div");
+          item.className = "org-dispute-event";
+          addText(item, "strong", event.event_type);
+          addText(item, "small", event.occurred_at + " · " + event.actor_type);
+          const payload = event.payload || {};
+          const message = payload.message || payload.review_note || payload.description;
+          if (message) addText(item, "p", message);
+          if (payload.proposed_correction) addText(item, "p", "Suggested correction: " + payload.proposed_correction);
+          const urls = Array.isArray(payload.evidence_urls)
+            ? payload.evidence_urls
+            : (payload.evidence_url ? [payload.evidence_url] : []);
+          addEvidenceLinks(item, urls);
+          item.style.minWidth = "0";
+          historyContent.appendChild(item);
+        }
+        if (!result.events?.length) addText(historyContent, "p", "No case events are available.", "note");
+        historyLoaded = true;
+      } catch (error) {
+        historyContent.replaceChildren();
+        addText(historyContent, "p", error.message, "org-status is-error");
+      } finally {
+        historyLoading = false;
+      }
+    });
+    row.appendChild(history);
     if (["OPEN", "UNDER_REVIEW", "NEEDS_INFORMATION"].includes(dispute.status) &&
         ["OWNER", "ADMIN", "EDITOR"].includes(currentSession?.user?.role)) {
       const details = document.createElement("details");
