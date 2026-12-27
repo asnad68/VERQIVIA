@@ -1,6 +1,7 @@
 import json
 import unittest
 from pathlib import Path
+from datetime import datetime, timezone
 
 from jsonschema import Draft202012Validator, FormatChecker
 
@@ -135,3 +136,95 @@ class PortableProfileTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_source_age_is_unassessed_when_procedure_has_no_explicit_policy(self):
+        profile = build_portable_profile(
+            self.identity,
+            verification_events=self.events,
+            evidence_records=self.evidence,
+            procedure_registry=self.registry,
+            as_of=datetime(2026, 9, 26, tzinfo=timezone.utc),
+        )
+        freshness = profile["claims"][0]["evidence_freshness"]
+        self.assertEqual(freshness["state"], "UNASSESSED")
+        self.assertEqual(freshness["details"][0]["state"], "POLICY_NOT_CONFIGURED")
+        self.assertEqual(freshness["details"][0]["age_seconds"], 86400)
+        self.assertEqual(profile["claims"][0]["status"], "SOURCE-VERIFIED")
+
+    def test_explicit_procedure_policy_marks_old_source_stale_without_rejecting_claim(self):
+        registry = json.loads(json.dumps(self.registry))
+        registry["procedures"][0]["evidence_freshness"] = {
+            "web_page": {"max_age_seconds": 3600}
+        }
+        profile = build_portable_profile(
+            self.identity,
+            verification_events=self.events,
+            evidence_records=self.evidence,
+            procedure_registry=registry,
+            as_of=datetime(2026, 9, 26, tzinfo=timezone.utc),
+        )
+        claim = profile["claims"][0]
+        self.assertEqual(claim["evidence_freshness"]["state"], "STALE")
+        self.assertEqual(claim["evidence_freshness"]["details"][0]["max_age_seconds"], 3600)
+        self.assertEqual(claim["status"], "SOURCE-VERIFIED")
+
+    def test_explicit_procedure_policy_marks_recent_source_fresh(self):
+        registry = json.loads(json.dumps(self.registry))
+        registry["procedures"][0]["evidence_freshness"] = {
+            "web_page": {"max_age_seconds": 172800}
+        }
+        profile = build_portable_profile(
+            self.identity,
+            verification_events=self.events,
+            evidence_records=self.evidence,
+            procedure_registry=registry,
+            as_of=datetime(2026, 9, 26, tzinfo=timezone.utc),
+        )
+        self.assertEqual(profile["claims"][0]["evidence_freshness"]["state"], "FRESH")
+
+    def test_policy_requires_access_timestamp_and_flags_future_time(self):
+        registry = json.loads(json.dumps(self.registry))
+        registry["procedures"][0]["evidence_freshness"] = {
+            "web_page": {"max_age_seconds": 172800}
+        }
+        evidence = json.loads(json.dumps(self.evidence))
+        evidence[0]["source"].pop("accessed_at")
+        profile = build_portable_profile(
+            self.identity,
+            verification_events=self.events,
+            evidence_records=evidence,
+            procedure_registry=registry,
+            as_of=datetime(2026, 9, 26, tzinfo=timezone.utc),
+        )
+        self.assertEqual(
+            profile["claims"][0]["evidence_freshness"]["state"],
+            "UNKNOWN_TIMESTAMP",
+        )
+
+        future = json.loads(json.dumps(self.evidence))
+        future[0]["source"]["accessed_at"] = "2026-09-27T00:00:00Z"
+        profile = build_portable_profile(
+            self.identity,
+            verification_events=self.events,
+            evidence_records=future,
+            procedure_registry=registry,
+            as_of=datetime(2026, 9, 26, tzinfo=timezone.utc),
+        )
+        self.assertEqual(
+            profile["claims"][0]["evidence_freshness"]["state"],
+            "FUTURE_TIMESTAMP",
+        )
+
+    def test_invalid_freshness_policy_is_rejected(self):
+        registry = json.loads(json.dumps(self.registry))
+        registry["procedures"][0]["evidence_freshness"] = {
+            "web_page": {"max_age_seconds": True}
+        }
+        with self.assertRaises(ValueError):
+            build_portable_profile(
+                self.identity,
+                verification_events=self.events,
+                evidence_records=self.evidence,
+                procedure_registry=registry,
+            )

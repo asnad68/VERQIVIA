@@ -132,6 +132,70 @@
     };
   }
 
+  function deriveEvidenceFreshness(evidenceIds, evidenceRecords, procedure, atTime = new Date()) {
+    const ids = [...new Set(Array.isArray(evidenceIds) ? evidenceIds : [])];
+    if (ids.length === 0) {
+      return { state: "NO_EVIDENCE", label: "NO CURRENT EVIDENCE", className: "status-neutral", details: [] };
+    }
+    const records = new Map(
+      (Array.isArray(evidenceRecords) ? evidenceRecords : []).map((record) => [
+        record?.evidence_id || record?.id, record
+      ])
+    );
+    const policy = procedure?.evidence_freshness || {};
+    const now = atTime instanceof Date ? atTime : new Date(atTime);
+    if (Number.isNaN(now.getTime())) {
+      return { state: "UNASSESSED", label: "FRESHNESS TIME UNAVAILABLE", className: "status-neutral", details: [] };
+    }
+    const details = ids.map((id) => {
+      const record = records.get(id);
+      if (!record) return { evidence_id: id, state: "UNRESOLVED" };
+      const rule = policy[record.type];
+      const accessed = record.source?.accessed_at;
+      if (!rule || !Number.isSafeInteger(rule.max_age_seconds) || rule.max_age_seconds < 1) {
+        return { evidence_id: id, state: "POLICY_NOT_CONFIGURED", accessed_at: accessed || null };
+      }
+      if (typeof accessed !== "string" || Number.isNaN(new Date(accessed).getTime())) {
+        return { evidence_id: id, state: "UNKNOWN_TIMESTAMP" };
+      }
+      const age = Math.floor((now.getTime() - new Date(accessed).getTime()) / 1000);
+      if (age < 0) return { evidence_id: id, state: "FUTURE_TIMESTAMP", accessed_at: accessed, age_seconds: age };
+      return {
+        evidence_id: id,
+        state: age > rule.max_age_seconds ? "STALE" : "FRESH",
+        accessed_at: accessed,
+        age_seconds: age,
+        max_age_seconds: rule.max_age_seconds
+      };
+    });
+    const states = details.map((item) => item.state);
+    let state;
+    if (states.includes("UNRESOLVED")) state = "UNRESOLVED";
+    else if (states.includes("STALE")) state = "STALE";
+    else if (states.includes("FUTURE_TIMESTAMP")) state = "FUTURE_TIMESTAMP";
+    else if (states.includes("UNKNOWN_TIMESTAMP")) state = "UNKNOWN_TIMESTAMP";
+    else if (states.every((item) => item === "FRESH")) state = "FRESH";
+    else if (states.every((item) => item === "POLICY_NOT_CONFIGURED")) state = "UNASSESSED";
+    else state = "PARTIALLY_ASSESSED";
+    const labels = {
+      NO_EVIDENCE: "NO CURRENT EVIDENCE",
+      UNASSESSED: "NO FRESHNESS POLICY",
+      FRESH: "SOURCE AGE WITHIN POLICY",
+      STALE: "SOURCE RECHECK REQUIRED",
+      PARTIALLY_ASSESSED: "FRESHNESS PARTLY ASSESSED",
+      UNKNOWN_TIMESTAMP: "SOURCE TIME MISSING",
+      FUTURE_TIMESTAMP: "SOURCE TIME IN FUTURE",
+      UNRESOLVED: "EVIDENCE UNRESOLVED"
+    };
+    return {
+      state,
+      label: labels[state],
+      className: state === "STALE" || state === "UNKNOWN_TIMESTAMP" || state === "FUTURE_TIMESTAMP" || state === "UNRESOLVED"
+        ? "status-warn" : "status-neutral",
+      details
+    };
+  }
+
   function deriveClaimStatusBadge(status, validityState) {
     if (VERIFIED_STATUSES.has(status)) {
       if (validityState === "EXPIRED") {
@@ -156,6 +220,7 @@
     deriveRecordState,
     deriveClaimStatusBadge,
     deriveValidityState,
-    deriveEvidenceProvenance
+    deriveEvidenceProvenance,
+    deriveEvidenceFreshness
   });
 });

@@ -4,7 +4,8 @@ const {
   deriveRecordState,
   deriveClaimStatusBadge,
   deriveValidityState,
-  deriveEvidenceProvenance
+  deriveEvidenceProvenance,
+  deriveEvidenceFreshness
 } = require("../site/assets/verification-state.js");
 
 const verifiedClaim = (validityState, status = "SOURCE-VERIFIED") => ({
@@ -134,4 +135,55 @@ test("missing evidence records are not silently treated as complete", () => {
 test("claims without evidence are explicitly identified", () => {
   const result = deriveEvidenceProvenance([], []);
   assert.equal(result.status, "NO_EVIDENCE");
+});
+
+
+test("source freshness stays unassessed when the verification procedure has no explicit policy", () => {
+  const result = deriveEvidenceFreshness(
+    ["EVD-1"],
+    [{ evidence_id: "EVD-1", type: "web_page", source: { accessed_at: "2026-09-25T00:00:00Z" } }],
+    {},
+    new Date("2026-09-26T00:00:00Z")
+  );
+  assert.equal(result.state, "UNASSESSED");
+  assert.equal(result.details[0].state, "POLICY_NOT_CONFIGURED");
+});
+
+test("procedure-specific source age limits mark old sources stale", () => {
+  const result = deriveEvidenceFreshness(
+    ["EVD-1"],
+    [{ evidence_id: "EVD-1", type: "web_page", source: { accessed_at: "2026-09-25T00:00:00Z" } }],
+    { evidence_freshness: { web_page: { max_age_seconds: 3600 } } },
+    new Date("2026-09-26T00:00:00Z")
+  );
+  assert.equal(result.state, "STALE");
+  assert.equal(result.className, "status-warn");
+});
+
+test("procedure-specific source age limits can mark a source fresh", () => {
+  const result = deriveEvidenceFreshness(
+    ["EVD-1"],
+    [{ evidence_id: "EVD-1", type: "web_page", source: { accessed_at: "2026-09-25T00:00:00Z" } }],
+    { evidence_freshness: { web_page: { max_age_seconds: 172800 } } },
+    new Date("2026-09-26T00:00:00Z")
+  );
+  assert.equal(result.state, "FRESH");
+});
+
+test("missing and future source timestamps are not treated as fresh", () => {
+  const policy = { evidence_freshness: { web_page: { max_age_seconds: 3600 } } };
+  const missing = deriveEvidenceFreshness(
+    ["EVD-1"],
+    [{ evidence_id: "EVD-1", type: "web_page", source: {} }],
+    policy,
+    new Date("2026-09-26T00:00:00Z")
+  );
+  assert.equal(missing.state, "UNKNOWN_TIMESTAMP");
+  const future = deriveEvidenceFreshness(
+    ["EVD-1"],
+    [{ evidence_id: "EVD-1", type: "web_page", source: { accessed_at: "2026-09-27T00:00:00Z" } }],
+    policy,
+    new Date("2026-09-26T00:00:00Z")
+  );
+  assert.equal(future.state, "FUTURE_TIMESTAMP");
 });

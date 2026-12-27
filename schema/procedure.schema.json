@@ -122,6 +122,35 @@
     "notes": {
       "type": "string",
       "minLength": 1
+    },
+    "evidence_freshness": {
+      "type": "object",
+      "description": "Optional, procedure-versioned maximum age limits for evidence sources. Omitted types are explicitly unassessed.",
+      "propertyNames": {
+        "enum": [
+          "web_page",
+          "public_record",
+          "authorized_document",
+          "registry_record",
+          "domain_control",
+          "statement",
+          "other"
+        ]
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "max_age_seconds"
+        ],
+        "properties": {
+          "max_age_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Maximum permitted age of source.accessed_at at evaluation time, in seconds."
+          }
+        }
+      }
     }
   },
   "allOf": [

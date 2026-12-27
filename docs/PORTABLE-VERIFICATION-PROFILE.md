@@ -54,9 +54,12 @@ Each claim should expose:
 - the current verification event when available;
 - evidence references;
 - verification scope and timing;
-- an evidence-provenance assessment showing whether source title, publisher and access time are recorded.
+- an evidence-provenance assessment showing whether source title, publisher and access time are recorded;
+- an evidence-freshness assessment against optional maximum-age limits defined by the exact verification procedure version.
 
 The provenance assessment checks metadata presence only. It does not authenticate a publisher, prove that a source is authoritative, or establish that a claim is true. An unresolved evidence reference is surfaced instead of being silently counted as complete.
+
+The freshness assessment uses only `evidence_freshness` limits in the exact registered procedure version. A procedure may set `max_age_seconds` for specific evidence types. When no limit exists, the state is `UNASSESSED`; missing access timestamps and future timestamps are surfaced separately. A stale source requires a new check and verification event, but does not automatically make the underlying claim false or revoked.
 
 This preserves the core VERQIVIA rule:
 
@@ -69,6 +72,21 @@ Claims, domains, and relationships may include `valid_from`, `valid_until`, and 
 The window uses UTC-normalized comparisons with an inclusive start and exclusive end. `NOT_TIME_BOUNDED` means no finite expiry was recorded; it must not be interpreted as proof that domain control is still current.
 
 This field does not make the profile a live DNS/domain-control monitor. Real-world domain refresh requires a configured verification procedure, new evidence, and a new verification event.
+
+## Source freshness policy
+
+A procedure may optionally define a maximum source age by evidence type:
+
+```json
+{
+  "evidence_freshness": {
+    "web_page": { "max_age_seconds": 86400 },
+    "public_record": { "max_age_seconds": 2592000 }
+  }
+}
+```
+
+These values are illustrative only. VERQIVIA does not assign default age limits: each active procedure owner must justify the limits for its source class and use case. An absent policy produces `UNASSESSED`, never `FRESH`. Expiration of a claim's validity window and age of a source observation remain separate signals.
 
 ## Relationships
 

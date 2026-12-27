@@ -577,6 +577,15 @@
           evidenceIds,
           record.evidence
         );
+        const freshnessEvent = currentEvent(events, claim.claim_id || claim.id);
+        const freshnessProcedure = freshnessEvent?.procedure
+          ? procedures.get(`${freshnessEvent.procedure.id}@@${freshnessEvent.procedure.version}`)
+          : null;
+        const freshness = window.VERQIVIA_VERIFICATION_STATE.deriveEvidenceFreshness(
+          freshnessEvent?.evidence || [],
+          record.evidence,
+          freshnessProcedure
+        );
         const validityState = window.VERQIVIA_VERIFICATION_STATE.deriveValidityState(claim);
         const claimBadge = window.VERQIVIA_VERIFICATION_STATE.deriveClaimStatusBadge(
           currentStatus,
@@ -605,6 +614,7 @@
               <span>Current event: ${escapeHtml(eventStatus || "NONE")}</span>
               <span>Evidence: ${evidenceIds.length}</span>
               <span class="status ${provenance.className}" title="${escapeHtml(provenance.missingFields.join("; "))}">Source details: ${escapeHtml(provenance.label)}</span>
+              <span class="status ${freshness.className}" title="${escapeHtml(freshness.details.map((item) => item.evidence_id + ": " + item.state).join("; "))}">Source freshness: ${escapeHtml(freshness.label)}</span>
               <span class="status ${statusClass(validityState)}">Validity: ${escapeHtml(validityState)}</span>
               ${validUntil}
             </div>

@@ -252,6 +252,87 @@
                 "minLength": 1
               }
             }
+          },
+          "evidence_freshness": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "state",
+              "evidence_count",
+              "assessed_count",
+              "details",
+              "interpretation"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "NO_EVIDENCE",
+                  "UNASSESSED",
+                  "FRESH",
+                  "STALE",
+                  "PARTIALLY_ASSESSED",
+                  "UNKNOWN_TIMESTAMP",
+                  "FUTURE_TIMESTAMP",
+                  "UNRESOLVED"
+                ]
+              },
+              "evaluated_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "evidence_count": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "assessed_count": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "details": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "evidence_id",
+                    "state"
+                  ],
+                  "properties": {
+                    "evidence_id": {
+                      "type": "string",
+                      "pattern": "^EVD-[0-9]{6}$"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "POLICY_NOT_CONFIGURED",
+                        "FRESH",
+                        "STALE",
+                        "UNKNOWN_TIMESTAMP",
+                        "FUTURE_TIMESTAMP",
+                        "UNRESOLVED"
+                      ]
+                    },
+                    "accessed_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "age_seconds": {
+                      "type": "integer"
+                    },
+                    "max_age_seconds": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  }
+                }
+              },
+              "interpretation": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
           }
         }
       }

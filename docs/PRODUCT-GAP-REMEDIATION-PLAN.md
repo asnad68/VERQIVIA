@@ -50,7 +50,11 @@ The Verify Web claim card displays this assessment and missing fields. The profi
 
 **Limit:** this is a metadata-presence check. It does not authenticate a publisher, prove a source is authoritative, prove a page still exists, or establish that a claim is true. It must not be presented as a trust score.
 
-## 5. Prioritized remediation roadmap
+## 5. Implemented in this change set — procedure-specific source freshness
+
+Each current claim now exposes `evidence_freshness`, evaluated only against `evidence_freshness` rules in the exact registered procedure version. Procedures can set `max_age_seconds` by evidence type. No defaults have been added to the existing live procedures, so current records correctly show `UNASSESSED` until a policy owner sets and justifies a limit. Tests cover fresh, stale, missing, future and policy-unconfigured timestamps. A stale source requests a new verification, but it does not change the claim's result status.
+
+## 6. Prioritized remediation roadmap
 ### P0 — Evidence records that stand up to scrutiny
 Build source reference, title, publisher, accessed and collected times; source method; extracted/matched fields; stable reason codes for missing/unavailable/mismatch/inconclusive. Add snapshot digest only when the captured object and retention/legal basis are defined.
 Acceptance: missing attribution visible in API/profile/UI; invalid references fail; metadata never alters claim truth; Python/browser/schema/OpenAPI tests pass.
@@ -84,12 +88,12 @@ Acceptance: integrators complete a sandbox flow without screen scraping; webhook
 Separate-database backup/restore drills; source-outage/rate-limit tests; key rotation/revocation and historical proof validation; privacy, retention/deletion and incident response; independent security assessment and remediation retest.
 Acceptance: non-production restore proves RPO/RTO; high/critical findings closed/retested; named controller/support contact published; product claims match evidence.
 
-## 6. Prove the product is better
+## 7. Prove the product is better
 Run one bounded design-partner pilot against the customer's incumbent workflow. Measure median claim-verification time, repeated evidence requests avoided, source-attribution completeness, stale-claim detection/resolution, reviewer agreement, false-positive/negative rates on a human-adjudicated test set, integration effort/cost per resolved claim, and reuse across two independent relying systems.
 
 Do not use vanity measures such as number of IDs or green badges; they can grow without delivering value or trust.
 
-## 7. What VERQIVIA should not build
+## 8. What VERQIVIA should not build
 - A proprietary global registry competing with OpenCorporates or D&B.
 - A parallel UBO/AML/sanctions bureau competing with KYB specialists.
 - A new business wallet where EU/established credential wallets should be consumed.
@@ -98,5 +102,5 @@ Do not use vanity measures such as number of IDs or green badges; they can grow 
 - A public evidence archive containing personal, confidential or licensed data.
 - Payments/wallet authorization as a distraction from the first verifiable claim workflow.
 
-## 8. Decision gate
+## 9. Decision gate
 Expand only when one buyer demonstrates in a controlled evaluation that the portable claim/evidence package reduces a real cost or operational risk compared with its incumbent process. If it cannot, change the scope rather than accumulate features.

@@ -30,6 +30,18 @@
           "complete_count": 1,
           "missing": [],
           "interpretation": "Source-attribution metadata is present; this does not authenticate the source or prove the claim."
+        },
+        "evidence_freshness": {
+          "state": "UNASSESSED",
+          "evidence_count": 1,
+          "assessed_count": 0,
+          "details": [
+            {
+              "evidence_id": "EVD-000001",
+              "state": "POLICY_NOT_CONFIGURED"
+            }
+          ],
+          "interpretation": "No maximum-age policy is configured for this evidence type in the verification procedure. Source freshness is therefore unassessed, not assumed fresh or stale."
         }
       }
     ],

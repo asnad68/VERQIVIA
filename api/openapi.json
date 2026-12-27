@@ -4,7 +4,7 @@
     "title": "VERQIVIA Verification API",
     "version": "1.0.0",
     "summary": "VERQIVIA verification, authenticated pilot intake, ingestion and billing API",
-    "description": "Deployment-neutral API contract for resolving a VERQIVIA identity into claims, evidence references, verification events and versioned procedures. The API does not turn structural validity into a universal trust score. Production authenticated writes use JWT access tokens and scope authorization. Authenticated billing provides a customer-scoped price catalog, invoice creation and entitlement reads; settlement itself is performed by the receive-only payment observation pipeline and PostgreSQL billing core. Authenticated pilot intake stores review drafts only and never creates an official identity. Portable profile 0.3-draft reports source-attribution metadata completeness per claim; this is not a source-authenticity or claim-truth verdict."
+    "description": "Deployment-neutral API contract for resolving a VERQIVIA identity into claims, evidence references, verification events and versioned procedures. The API does not turn structural validity into a universal trust score. Production authenticated writes use JWT access tokens and scope authorization. Authenticated billing provides a customer-scoped price catalog, invoice creation and entitlement reads; settlement itself is performed by the receive-only payment observation pipeline and PostgreSQL billing core. Authenticated pilot intake stores review drafts only and never creates an official identity. Portable profile 0.3-draft reports source-attribution metadata completeness per claim; this is not a source-authenticity or claim-truth verdict. Each claim also exposes source-age evaluation against explicit maximum-age rules in its exact verification procedure. Missing rules are unassessed and never imply claim failure."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
   "paths": {
@@ -3295,6 +3295,87 @@
                                 "source.accessed_at"
                               ]
                             }
+                          }
+                        }
+                      }
+                    },
+                    "interpretation": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                },
+                "evidence_freshness": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "state",
+                    "evidence_count",
+                    "assessed_count",
+                    "details",
+                    "interpretation"
+                  ],
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "NO_EVIDENCE",
+                        "UNASSESSED",
+                        "FRESH",
+                        "STALE",
+                        "PARTIALLY_ASSESSED",
+                        "UNKNOWN_TIMESTAMP",
+                        "FUTURE_TIMESTAMP",
+                        "UNRESOLVED"
+                      ]
+                    },
+                    "evaluated_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "evidence_count": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "assessed_count": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "details": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "evidence_id",
+                          "state"
+                        ],
+                        "properties": {
+                          "evidence_id": {
+                            "type": "string",
+                            "pattern": "^EVD-[0-9]{6}$"
+                          },
+                          "state": {
+                            "type": "string",
+                            "enum": [
+                              "POLICY_NOT_CONFIGURED",
+                              "FRESH",
+                              "STALE",
+                              "UNKNOWN_TIMESTAMP",
+                              "FUTURE_TIMESTAMP",
+                              "UNRESOLVED"
+                            ]
+                          },
+                          "accessed_at": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "age_seconds": {
+                            "type": "integer"
+                          },
+                          "max_age_seconds": {
+                            "type": "integer",
+                            "minimum": 1
                           }
                         }
                       }

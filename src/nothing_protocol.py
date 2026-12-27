@@ -82,7 +82,7 @@ def validate_procedure(procedure: Mapping[str, Any]) -> None:
         procedure,
         {"id", "version", "title", "description", "status", "method_class", "allowed_results",
          "requires_evidence", "evidence_types", "steps", "published_at", "deprecated_at",
-         "retired_at", "notes"},
+         "retired_at", "notes", "evidence_freshness"},
         "procedure",
     )
     _require(
@@ -138,6 +138,38 @@ def validate_procedure(procedure: Mapping[str, Any]) -> None:
         _require(len(evidence_types) == len(set(evidence_types)), "procedure.evidence_types must be unique")
         for evidence_type in evidence_types:
             _require(evidence_type in EVIDENCE_TYPES, "procedure.evidence_types contains an unsupported type")
+
+    evidence_freshness = procedure.get("evidence_freshness", {})
+    _require(
+        isinstance(evidence_freshness, Mapping),
+        "procedure.evidence_freshness must be an object",
+    )
+    for evidence_type, policy in evidence_freshness.items():
+        _require(
+            evidence_type in EVIDENCE_TYPES,
+            "procedure.evidence_freshness contains an unsupported evidence type",
+        )
+        _require(
+            isinstance(policy, Mapping),
+            f"procedure.evidence_freshness.{evidence_type} must be an object",
+        )
+        _reject_extra_keys(
+            policy,
+            {"max_age_seconds"},
+            f"procedure.evidence_freshness.{evidence_type}",
+        )
+        max_age_seconds = policy.get("max_age_seconds")
+        _require(
+            isinstance(max_age_seconds, int)
+            and not isinstance(max_age_seconds, bool)
+            and max_age_seconds > 0,
+            f"procedure.evidence_freshness.{evidence_type}.max_age_seconds must be a positive integer",
+        )
+        if "evidence_types" in procedure:
+            _require(
+                evidence_type in procedure["evidence_types"],
+                f"procedure.evidence_freshness.{evidence_type} must also be an allowed evidence type",
+            )
 
     steps = procedure.get("steps")
     _require(isinstance(steps, list) and len(steps) > 0, "procedure.steps must be a non-empty array")

@@ -7,7 +7,7 @@ universal trust.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Mapping
 
 from src.nothing_protocol import resolve_claim_relationships
@@ -103,6 +103,109 @@ def _evidence_provenance_assessment(
     }
 
 
+def _utc_datetime(value: str) -> datetime:
+    normalized = value[:-1] + "+00:00" if value.endswith(("Z", "z")) else value
+    parsed = datetime.fromisoformat(normalized)
+    _require(parsed.tzinfo is not None and parsed.utcoffset() is not None,
+             "source.accessed_at must include a timezone")
+    return parsed.astimezone(timezone.utc)
+
+
+def _evidence_freshness_assessment(
+    evidence_ids: list[str],
+    evidence_by_id: Mapping[str, Mapping[str, Any]],
+    procedure: Mapping[str, Any] | None,
+    *,
+    as_of: datetime | None = None,
+) -> dict[str, Any]:
+    """Evaluate source age only against explicit limits in the exact procedure version."""
+    unique_ids = list(dict.fromkeys(evidence_ids))
+    if not unique_ids:
+        return {
+            "state": "NO_EVIDENCE",
+            "evidence_count": 0,
+            "assessed_count": 0,
+            "details": [],
+            "interpretation": "No evidence is attached to the current verification event.",
+        }
+
+    current = as_of or datetime.now(timezone.utc)
+    _require(
+        isinstance(current, datetime)
+        and current.tzinfo is not None
+        and current.utcoffset() is not None,
+        "as_of must be a timezone-aware datetime",
+    )
+    current = current.astimezone(timezone.utc)
+    evaluated_at = current.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    policies = procedure.get("evidence_freshness", {}) if procedure else {}
+    details: list[dict[str, Any]] = []
+    assessed_count = 0
+
+    for evidence_id in unique_ids:
+        record = evidence_by_id.get(evidence_id)
+        if record is None:
+            details.append({"evidence_id": evidence_id, "state": "UNRESOLVED"})
+            continue
+
+        source = record.get("source")
+        source = source if isinstance(source, Mapping) else {}
+        accessed_at = source.get("accessed_at")
+        policy = policies.get(record.get("type")) if isinstance(policies, Mapping) else None
+        detail: dict[str, Any] = {"evidence_id": evidence_id}
+
+        if isinstance(accessed_at, str) and accessed_at.strip():
+            checked = _utc_datetime(accessed_at)
+            age_seconds = int((current - checked).total_seconds())
+            detail["accessed_at"] = accessed_at
+            detail["age_seconds"] = age_seconds
+        else:
+            age_seconds = None
+
+        if not isinstance(policy, Mapping):
+            detail["state"] = "POLICY_NOT_CONFIGURED"
+        elif age_seconds is None:
+            detail["state"] = "UNKNOWN_TIMESTAMP"
+        elif age_seconds < 0:
+            detail["state"] = "FUTURE_TIMESTAMP"
+        else:
+            max_age_seconds = policy["max_age_seconds"]
+            detail["max_age_seconds"] = max_age_seconds
+            detail["state"] = "STALE" if age_seconds > max_age_seconds else "FRESH"
+            assessed_count += 1
+        details.append(detail)
+
+    states = [item["state"] for item in details]
+    if "UNRESOLVED" in states:
+        state = "UNRESOLVED"
+    elif "STALE" in states:
+        state = "STALE"
+    elif "FUTURE_TIMESTAMP" in states:
+        state = "FUTURE_TIMESTAMP"
+    elif "UNKNOWN_TIMESTAMP" in states:
+        state = "UNKNOWN_TIMESTAMP"
+    elif all(value == "FRESH" for value in states):
+        state = "FRESH"
+    elif all(value == "POLICY_NOT_CONFIGURED" for value in states):
+        state = "UNASSESSED"
+    else:
+        state = "PARTIALLY_ASSESSED"
+
+    return {
+        "state": state,
+        "evaluated_at": evaluated_at,
+        "evidence_count": len(unique_ids),
+        "assessed_count": assessed_count,
+        "details": details,
+        "interpretation": (
+            "Source freshness is evaluated only against maximum-age limits explicitly "
+            "defined by the exact verification procedure version. Missing policies are "
+            "unassessed. A stale source triggers rechecking; it does not by itself prove "
+            "that the claim is false, invalid, or revoked."
+        ),
+    }
+
+
 def build_portable_profile(
     identity: Mapping[str, Any],
     *,
@@ -149,6 +252,10 @@ def build_portable_profile(
     claims_report = resolution["claims"]
     events_by_id = {event["event_id"]: event for event in events}
     evidence_by_id = {record["evidence_id"]: record for record in evidence}
+    procedures_by_key = {
+        (item["id"], item["version"]): item
+        for item in (procedure_registry or {}).get("procedures", [])
+    }
     profile_claims: list[dict[str, Any]] = []
     for claim in identity["claims"]:
         report = claims_report.get(claim["claim_id"], {})
@@ -162,6 +269,8 @@ def build_portable_profile(
         for field in ("valid_from", "valid_until"):
             if claim.get(field):
                 item[field] = claim[field]
+        current_event = None
+        current_procedure = None
         if report.get("current_event_id"):
             current_event_id = report["current_event_id"]
             item["current_event_id"] = current_event_id
@@ -170,11 +279,21 @@ def build_portable_profile(
                 result = current_event.get("result", {})
                 if result.get("scope"):
                     item["scope"] = result["scope"]
+                procedure_ref = current_event.get("procedure", {})
+                current_procedure = procedures_by_key.get(
+                    (procedure_ref.get("id"), procedure_ref.get("version"))
+                )
         evidence_ids = report.get("evidence_ids", [])
         if evidence_ids:
             item["evidence_ids"] = evidence_ids
         item["evidence_provenance"] = _evidence_provenance_assessment(
             evidence_ids, evidence_by_id
+        )
+        item["evidence_freshness"] = _evidence_freshness_assessment(
+            current_event.get("evidence", []) if current_event else [],
+            evidence_by_id,
+            current_procedure,
+            as_of=as_of,
         )
         profile_claims.append(item)
 
