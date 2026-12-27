@@ -81,3 +81,44 @@ The Worker workflow:
 7. keeps email tests and synthetic OTP invitations skipped unless explicitly selected.
 
 Do not enable public company invitations merely because the identity read API is live. Before any real organization data is collected, add a separate authenticated organization write flow, actor/tenant isolation, rate limits, privacy and retention controls, backup/restore verification, monitoring, and independent security review.
+
+
+## Claim disputes and correction requests
+
+Migration `0004_claim_disputes.sql` adds an organization-scoped process for challenging an individual published claim. The organization workspace allows an authenticated `OWNER`, `ADMIN` or `EDITOR` to identify a public VERQIVIA identity and claim, submit a reason, propose corrected wording and attach up to ten public HTTPS evidence links.
+
+Organization routes (all require an active organization session and the existing self-service feature gate):
+
+| Method | Route | Purpose |
+| --- | --- | --- |
+| `POST` | `/v1/organization/claim-disputes` | Submit a new claim dispute |
+| `GET` | `/v1/organization/claim-disputes` | List cases belonging to the signed-in organization |
+| `GET` | `/v1/organization/claim-disputes/{dispute_id}` | Read one case and its event history, within the same organization |
+| `POST` | `/v1/organization/claim-disputes/{dispute_id}/supplement` | Append further explanation or HTTPS evidence |
+
+A dispute request includes `nothing_id`, `claim_id`, `category`, `description`, optional `proposed_correction`, and `evidence_urls[]`. Supported categories are `FACTUAL_ERROR`, `OUTDATED_INFORMATION`, `MISATTRIBUTION`, `DUPLICATE_CLAIM`, and `OTHER`. The API validates that the referenced identity and claim exist before a case can be opened. It captures the current claim statement, result status and identity revision as a snapshot so later edits do not rewrite what was challenged.
+
+Case events are stored separately from case state in `verqivia_claim_dispute_events`. SQL triggers reject updates and deletes to those events. D1 batches pair state changes with their audit event. Case reads are constrained by the caller's organization ID; an organization cannot retrieve another tenant's cases by changing a case identifier. Submission and supplementation endpoints have per-member rate limits.
+
+The administrative review routes require the existing server-side admin bearer token:
+
+| Method | Route | Purpose |
+| --- | --- | --- |
+| `GET` | `/v1/admin/claim-disputes?status=OPEN` | List cases by status; use `status=ALL` for all cases |
+| `GET` | `/v1/admin/claim-dispute?dispute_id={uuid}` | Read the full case and append-only event timeline |
+| `POST` | `/v1/admin/claim-disputes/transition` | Record a review decision |
+
+The transition request uses `dispute_id`, `decision`, `review_note` and an optional `evidence_url`. Supported decisions are `start_review`, `request_information`, `require_correction`, and `not_substantiated`. Invalid or terminal transitions are rejected. The operator credential is represented in the audit record only by a one-way SHA-256 hash; the bearer token itself is never stored in the case event.
+
+### Status and correction boundary
+
+- `OPEN`: submitted and awaiting review.
+- `UNDER_REVIEW`: review started or new information received.
+- `NEEDS_INFORMATION`: the reviewer requested more information from the organization.
+- `CORRECTION_REQUIRED`: the reviewer upheld the report and a correction is required.
+- `NOT_SUBSTANTIATED`: the report was not substantiated.
+- `WITHDRAWN`: reserved for a future withdrawal flow; no public withdrawal endpoint is currently exposed.
+
+A `CORRECTION_REQUIRED` decision is not itself a correction to the published claim. It does not change an identity, verification event, proof, status or public profile. The correction must be separately authorized and published through the existing identity revision and immutable verification-event process. This keeps the original evidence, signed content and review decision independently traceable.
+
+The first release does not send case-status emails, accept file uploads, or expose dispute content publicly. Organizations see only their own cases in the authenticated workspace. Administrative case handling still requires an authorized VERQIVIA operator and a documented independent review. This workflow is a controlled pilot capability, not a legal appeal body or proof that a dispute outcome is correct.

@@ -9,9 +9,9 @@
   <link rel="canonical" href="https://asnad68.github.io/VERQIVIA/organization.html">
   <title>Organization Workspace — VERQIVIA</title>
   <link rel="stylesheet" href="./assets/styles.css">
-  <link rel="stylesheet" href="./organization.css">
+  <link rel="stylesheet" href="./organization.css?v=20261227-claim-disputes3">
   <script src="./config.js" defer></script>
-  <script src="./organization.js" defer></script>
+  <script src="./organization.js?v=20261227-claim-disputes3" defer></script>
   <meta name="theme-color" content="#171717">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="VERQIVIA">
@@ -173,8 +173,47 @@
       </article>
     </div>
 
-    <article class="panel org-panel org-audit-panel" id="org-audit-section" hidden>
-      <div class="eyebrow">5 · ACCOUNTABILITY</div>
+    <article class="panel org-panel org-dispute-panel" id="org-dispute-section">
+    <div class="eyebrow">5 · CLAIM ACCOUNTABILITY</div>
+    <h2>Report an error or request a correction</h2>
+    <p class="note">An organization member can challenge a specific public claim, explain the issue, suggest corrected wording and attach public HTTPS sources. A report is an allegation for independent review; it does not change the published claim, verification result or cryptographic proof.</p>
+    <form id="org-dispute-lookup" class="org-dispute-lookup">
+      <label for="org-dispute-target-id">VERQIVIA identity ID</label>
+      <input id="org-dispute-target-id" maxlength="10" pattern="NTH-[0-9]{6}" placeholder="NTH-123456" required>
+      <button type="submit" id="org-dispute-load">Load public claims</button>
+    </form>
+    <div id="org-dispute-target-panel" class="org-subpanel" hidden>
+      <p id="org-dispute-target-summary" class="note"></p>
+      <form id="org-dispute-form">
+        <label for="org-dispute-claim">Claim to challenge</label>
+        <select id="org-dispute-claim" required></select>
+        <label for="org-dispute-category">Reason</label>
+        <select id="org-dispute-category" required>
+          <option value="FACTUAL_ERROR">Factual error</option>
+          <option value="OUTDATED_INFORMATION">Outdated information</option>
+          <option value="MISATTRIBUTION">Incorrect attribution</option>
+          <option value="DUPLICATE_CLAIM">Duplicate claim</option>
+          <option value="OTHER">Other material concern</option>
+        </select>
+        <label for="org-dispute-description">Explain the issue (at least 30 characters)</label>
+        <textarea id="org-dispute-description" rows="4" maxlength="4000" required></textarea>
+        <label for="org-dispute-correction">Suggested corrected wording (optional)</label>
+        <textarea id="org-dispute-correction" rows="3" maxlength="2000"></textarea>
+        <label for="org-dispute-evidence">Public evidence URLs (one HTTPS link per line, up to 10)</label>
+        <textarea id="org-dispute-evidence" rows="3" maxlength="10000" placeholder="https://official-register.example/record"></textarea>
+        <button type="submit" id="org-dispute-submit">Submit dispute for review</button>
+      </form>
+      <div id="org-dispute-submit-status" class="org-status" aria-live="polite"></div>
+    </div>
+    <div class="org-section-gap">
+      <h3>Dispute case history</h3>
+      <p class="note">Cases submitted by your organization appear here. New information is added as a separate audit event; earlier submissions are not overwritten.</p>
+      <div id="org-disputes-list" class="org-list"></div>
+    </div>
+  </article>
+
+  <article class="panel org-panel org-audit-panel" id="org-audit-section" hidden>
+      <div class="eyebrow">6 · ACCOUNTABILITY</div>
       <h2>Organization activity history</h2>
       <div id="org-audit-list" class="org-list"></div>
     </article>
