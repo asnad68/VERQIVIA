@@ -263,6 +263,7 @@
     byId("org-public-record-link").href =
       "./verify.html?id=" + encodeURIComponent(session.organization.identity_id);
     await loadProfile();
+    await loadDisputes();
     const canManageTeam = ["OWNER", "ADMIN"].includes(session.user.role);
     byId("org-members-section").hidden = !canManageTeam;
     byId("org-audit-section").hidden = !canManageTeam;
@@ -329,6 +330,163 @@
     } finally {
       button.disabled = false;
     }
+  }
+
+
+  async function loadDisputeTarget(event) {
+    event.preventDefault();
+    const id = byId("org-dispute-target-id").value.trim().toUpperCase();
+    if (!/^NTH-\d{6}$/.test(id)) {
+      setStatus("org-dispute-submit-status", "Enter a valid NTH-XXXXXX identity ID.", "error");
+      return;
+    }
+    const button = byId("org-dispute-load");
+    button.disabled = true;
+    setStatus("org-dispute-submit-status", "Loading public claims…");
+    try {
+      const result = await api("/v1/identity/" + encodeURIComponent(id), { auth: false });
+      const claims = Array.isArray(result.claims) ? result.claims : [];
+      if (!claims.length) throw new Error("This public identity has no claims available to challenge.");
+      const select = byId("org-dispute-claim");
+      select.replaceChildren();
+      for (const claim of claims) {
+        const option = document.createElement("option");
+        option.value = claim.claim_id;
+        option.textContent = claim.claim_id + " — " + claim.statement + " [" + claim.status + "]";
+        select.appendChild(option);
+      }
+      byId("org-dispute-target-summary").textContent =
+        (result.subject?.name || id) + " · " + id + " · " + claims.length + " public claim(s).";
+      byId("org-dispute-target-panel").hidden = false;
+      const canSubmit = ["OWNER", "ADMIN", "EDITOR"].includes(currentSession?.user?.role);
+      byId("org-dispute-form").hidden = !canSubmit;
+      setStatus("org-dispute-submit-status", canSubmit
+        ? "Choose the precise claim and explain the issue with public evidence."
+        : "Your role is read-only. Ask an organization owner, administrator or editor to submit a dispute.");
+    } catch (error) {
+      byId("org-dispute-target-panel").hidden = true;
+      setStatus("org-dispute-submit-status", error.message, "error");
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function submitClaimDispute(event) {
+    event.preventDefault();
+    const button = byId("org-dispute-submit");
+    button.disabled = true;
+    setStatus("org-dispute-submit-status", "Submitting the claim dispute with an audit event…");
+    const evidence = byId("org-dispute-evidence").value
+      .split(/\r?\n/)
+      .map((value) => value.trim())
+      .filter(Boolean);
+    try {
+      const result = await api("/v1/organization/claim-disputes", {
+        method: "POST",
+        body: {
+          nothing_id: byId("org-dispute-target-id").value.trim().toUpperCase(),
+          claim_id: byId("org-dispute-claim").value,
+          category: byId("org-dispute-category").value,
+          description: byId("org-dispute-description").value,
+          proposed_correction: byId("org-dispute-correction").value,
+          evidence_urls: evidence
+        }
+      });
+      setStatus("org-dispute-submit-status",
+        "Case " + result.dispute_id + " created. Its status is OPEN; the public claim has not been changed.", "ok");
+      byId("org-dispute-description").value = "";
+      byId("org-dispute-correction").value = "";
+      byId("org-dispute-evidence").value = "";
+      await loadDisputes();
+      globalMessage("Claim dispute submitted and added to your organization's case history.");
+    } catch (error) {
+      setStatus("org-dispute-submit-status", error.message, "error");
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  function addEvidenceLinks(parent, urls) {
+    if (!Array.isArray(urls) || !urls.length) return;
+    const container = document.createElement("div");
+    container.className = "org-dispute-evidence";
+    addText(container, "strong", "Evidence");
+    for (const value of urls) {
+      let url;
+      try { url = new URL(value); } catch { continue; }
+      if (url.protocol !== "https:") continue;
+      const link = document.createElement("a");
+      link.href = url.toString();
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = url.hostname + url.pathname;
+      container.appendChild(link);
+    }
+    parent.appendChild(container);
+  }
+
+  function disputeRow(dispute) {
+    const row = document.createElement("article");
+    row.className = "org-dispute-case";
+    addText(row, "strong", dispute.dispute_id + " · " + dispute.status, "org-dispute-case-title");
+    addText(row, "small",
+      dispute.nothing_id + " / " + dispute.claim_id + " · " + dispute.category + " · " + dispute.submitted_at);
+    addText(row, "p", dispute.claim_statement_snapshot, "org-dispute-claim-snapshot");
+    addText(row, "p", dispute.description);
+    if (dispute.proposed_correction) addText(row, "p", "Suggested correction: " + dispute.proposed_correction);
+    addEvidenceLinks(row, dispute.evidence_urls);
+    if (["OPEN", "UNDER_REVIEW", "NEEDS_INFORMATION"].includes(dispute.status) &&
+        ["OWNER", "ADMIN", "EDITOR"].includes(currentSession?.user?.role)) {
+      const details = document.createElement("details");
+      details.className = "org-dispute-supplement";
+      addText(details, "summary", "Add information to this case");
+      const form = document.createElement("form");
+      const messageLabel = document.createElement("label");
+      messageLabel.textContent = "Additional information (at least 20 characters)";
+      const message = document.createElement("textarea");
+      message.rows = 3;
+      message.maxLength = 3000;
+      message.required = true;
+      message.minLength = 20;
+      const evidenceLabel = document.createElement("label");
+      evidenceLabel.textContent = "Additional public HTTPS URLs (one per line)";
+      const evidence = document.createElement("textarea");
+      evidence.rows = 2;
+      evidence.maxLength = 10000;
+      const submit = document.createElement("button");
+      submit.type = "submit";
+      submit.textContent = "Submit additional information";
+      form.append(messageLabel, message, evidenceLabel, evidence, submit);
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        submit.disabled = true;
+        try {
+          const links = evidence.value.split(/\r?\n/).map((value) => value.trim()).filter(Boolean);
+          await api("/v1/organization/claim-disputes/" + encodeURIComponent(dispute.dispute_id) + "/supplement", {
+            method: "POST",
+            body: { message: message.value, evidence_urls: links }
+          });
+          globalMessage("Additional information was appended to the case history.");
+          await loadDisputes();
+        } catch (error) {
+          globalMessage(error.message);
+        } finally {
+          submit.disabled = false;
+        }
+      });
+      details.appendChild(form);
+      row.appendChild(details);
+    }
+    return row;
+  }
+
+  async function loadDisputes() {
+    const result = await api("/v1/organization/claim-disputes");
+    const list = byId("org-disputes-list");
+    if (!list) return;
+    list.replaceChildren();
+    for (const dispute of result.disputes || []) list.appendChild(disputeRow(dispute));
+    if (!result.disputes?.length) addText(list, "p", "No claim disputes have been submitted by this organization yet.", "note");
   }
 
   function userRow(user) {
@@ -486,6 +644,8 @@
     byId("org-login-verify").addEventListener("click", verifyLogin);
     byId("org-invite-start").addEventListener("click", startInviteAcceptance);
     byId("org-invite-accept").addEventListener("click", acceptInvite);
+    byId("org-dispute-lookup").addEventListener("submit", loadDisputeTarget);
+    byId("org-dispute-form").addEventListener("submit", submitClaimDispute);
     byId("org-profile-form").addEventListener("submit", saveProfile);
     byId("org-invite-form").addEventListener("submit", createInvitation);
     byId("org-logout").addEventListener("click", logout);
