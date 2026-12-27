@@ -1942,6 +1942,319 @@ async function organizationInviteAccept(request, env, payload) {
     session: { access_token: token, token_type: "Bearer", expires_at: sessionExpires, expires_in: ORG_SESSION_TTL_SECONDS }
   };
 }
+
+const CLAIM_DISPUTE_CATEGORIES = new Set([
+  "FACTUAL_ERROR", "OUTDATED_INFORMATION", "MISATTRIBUTION", "DUPLICATE_CLAIM", "OTHER"
+]);
+const CLAIM_DISPUTE_STATUSES = new Set([
+  "OPEN", "UNDER_REVIEW", "NEEDS_INFORMATION", "CORRECTION_REQUIRED", "NOT_SUBSTANTIATED", "WITHDRAWN"
+]);
+const CLAIM_DISPUTE_TRANSITIONS = {
+  start_review: { from: ["OPEN", "NEEDS_INFORMATION"], to: "UNDER_REVIEW", event: "REVIEW_STARTED" },
+  request_information: { from: ["OPEN", "UNDER_REVIEW"], to: "NEEDS_INFORMATION", event: "INFORMATION_REQUESTED" },
+  require_correction: { from: ["OPEN", "UNDER_REVIEW", "NEEDS_INFORMATION"], to: "CORRECTION_REQUIRED", event: "CORRECTION_REQUIRED" },
+  not_substantiated: { from: ["OPEN", "UNDER_REVIEW", "NEEDS_INFORMATION"], to: "NOT_SUBSTANTIATED", event: "NOT_SUBSTANTIATED" }
+};
+
+export function validateClaimDispute(payload) {
+  if (!payload || Array.isArray(payload) || typeof payload !== "object") {
+    throw new ApiError(400, "INVALID_DISPUTE", "A claim-dispute request object is required.");
+  }
+  const nothingId = text(payload.nothing_id, "nothing_id", 10);
+  if (!/^NTH-\d{6}$/.test(nothingId)) throw new ApiError(400, "INVALID_DISPUTE", "nothing_id must match NTH-XXXXXX.");
+  const claimId = text(payload.claim_id, "claim_id", 10);
+  if (!/^CLM-\d{6}$/.test(claimId)) throw new ApiError(400, "INVALID_DISPUTE", "claim_id must match CLM-XXXXXX.");
+  const category = text(payload.category, "category", 40).toUpperCase();
+  if (!CLAIM_DISPUTE_CATEGORIES.has(category)) throw new ApiError(400, "INVALID_DISPUTE_CATEGORY", "Choose a supported claim-dispute category.");
+  const description = text(payload.description, "description", 4000, 30);
+  const proposedCorrection = payload.proposed_correction === undefined || payload.proposed_correction === null || payload.proposed_correction === ""
+    ? null : text(payload.proposed_correction, "proposed_correction", 2000);
+  const evidenceUrls = payload.evidence_urls === undefined ? [] : payload.evidence_urls;
+  if (!Array.isArray(evidenceUrls) || evidenceUrls.length > 10) {
+    throw new ApiError(400, "INVALID_DISPUTE_EVIDENCE", "Provide no more than 10 public HTTPS evidence links.");
+  }
+  const normalizedEvidence = evidenceUrls.map((value) => {
+    const source = text(value, "evidence URL", 1000);
+    let parsed;
+    try { parsed = new URL(source); } catch { throw new ApiError(400, "INVALID_DISPUTE_EVIDENCE", "Evidence links must use HTTPS."); }
+    if (parsed.protocol !== "https:" || !parsed.hostname || parsed.username || parsed.password) {
+      throw new ApiError(400, "INVALID_DISPUTE_EVIDENCE", "Evidence links must use HTTPS and must not contain embedded credentials.");
+    }
+    return source;
+  });
+  return {
+    nothing_id: nothingId,
+    claim_id: claimId,
+    category,
+    description,
+    proposed_correction: proposedCorrection,
+    evidence_urls: normalizedEvidence
+  };
+}
+
+export function nextClaimDisputeStatus(currentStatus, decision) {
+  const transition = CLAIM_DISPUTE_TRANSITIONS[decision];
+  if (!transition || !transition.from.includes(currentStatus)) {
+    throw new ApiError(409, "INVALID_DISPUTE_TRANSITION", "This claim-dispute decision is not allowed from the current status.");
+  }
+  return { status: transition.to, event_type: transition.event };
+}
+
+function claimDisputeId(value) {
+  const id = text(value, "dispute_id", 64).toLowerCase();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id)) {
+    throw new ApiError(404, "CLAIM_DISPUTE_NOT_FOUND", "The claim-dispute case was not found.");
+  }
+  return id;
+}
+
+function claimDisputeRecord(row) {
+  return {
+    dispute_id: row.dispute_id,
+    nothing_id: row.nothing_id,
+    claim_id: row.claim_id,
+    claim_statement_snapshot: row.claim_statement_snapshot,
+    claim_status_snapshot: row.claim_status_snapshot,
+    identity_revision_snapshot: Number(row.identity_revision_snapshot),
+    category: row.category,
+    description: row.description,
+    proposed_correction: row.proposed_correction || null,
+    evidence_urls: jsonField(row.evidence_urls_json, []),
+    status: row.status,
+    submitted_at: row.submitted_at,
+    updated_at: row.updated_at,
+    resolved_at: row.resolved_at || null
+  };
+}
+
+async function createOrganizationClaimDispute(request, env, payload) {
+  const session = await orgSession(request, env);
+  requireOrgRole(session, ["OWNER", "ADMIN", "EDITOR"]);
+  await orgRateLimit(request, env, "claim-dispute-submit", session.organization_id + ":" + session.user_id, 10, 3600);
+  const input = validateClaimDispute(payload);
+  const db = database(env);
+  const identityRow = await readIdentityRow(db, input.nothing_id);
+  const identity = parseStoredJson(identityRow.identity_json, "identity");
+  const claim = (Array.isArray(identity.claims) ? identity.claims : []).find((item) => item?.claim_id === input.claim_id);
+  if (!claim) throw new ApiError(404, "CLAIM_NOT_FOUND", "The requested claim does not exist in that VERQIVIA identity.");
+  const events = await identityEvents(db, input.nothing_id);
+  const currentEvent = currentClaimEvent(events, input.claim_id);
+  const currentStatus = currentEvent?.result?.status || claim.status || "UNKNOWN";
+  const disputeId = crypto.randomUUID();
+  const at = nowIso();
+  const eventId = crypto.randomUUID();
+  const eventPayload = {
+    category: input.category,
+    description: input.description,
+    proposed_correction: input.proposed_correction,
+    evidence_urls: input.evidence_urls,
+    snapshot: {
+      claim_statement: claim.statement,
+      claim_status: currentStatus,
+      identity_revision: Number(identityRow.revision)
+    }
+  };
+  const results = await db.batch([
+    db.prepare(
+      "INSERT INTO verqivia_claim_disputes(dispute_id,organization_id,submitted_by_user_id,nothing_id,claim_id,claim_statement_snapshot,claim_status_snapshot,identity_revision_snapshot,category,description,proposed_correction,evidence_urls_json,status,submitted_at,updated_at,resolved_at) " +
+      "VALUES(?,?,?,?,?,?,?,?,?,?,?,?, 'OPEN',?,?,NULL)"
+    ).bind(
+      disputeId, session.organization_id, session.user_id, input.nothing_id, input.claim_id,
+      claim.statement, currentStatus, Number(identityRow.revision), input.category, input.description,
+      input.proposed_correction, canonicalJson(input.evidence_urls), at, at
+    ),
+    db.prepare(
+      "INSERT INTO verqivia_claim_dispute_events(event_id,dispute_id,organization_id,actor_type,actor_user_id,event_type,payload_json,occurred_at) VALUES(?,?,?,'ORG_USER',?,'SUBMITTED',?,?)"
+    ).bind(eventId, disputeId, session.organization_id, session.user_id, canonicalJson(eventPayload), at)
+  ]);
+  if (Number(results?.[0]?.meta?.changes || 0) !== 1 || Number(results?.[1]?.meta?.changes || 0) !== 1) {
+    throw new ApiError(503, "DISPUTE_AUDIT_WRITE_FAILED", "The dispute was not saved because its audit event could not be stored.");
+  }
+  return {
+    dispute_id: disputeId,
+    status: "OPEN",
+    nothing_id: input.nothing_id,
+    claim_id: input.claim_id,
+    submitted_at: at,
+    note: "The report is an allegation for independent review. It does not change the claim, its verification result or any cryptographic proof."
+  };
+}
+
+async function listOrganizationClaimDisputes(request, env) {
+  const session = await orgSession(request, env);
+  const rows = await database(env).prepare(
+    "SELECT * FROM verqivia_claim_disputes WHERE organization_id=? ORDER BY submitted_at DESC LIMIT 100"
+  ).bind(session.organization_id).all();
+  return { disputes: (rows.results || []).map(claimDisputeRecord), count: (rows.results || []).length };
+}
+
+async function getOrganizationClaimDispute(request, env, disputeId) {
+  const session = await orgSession(request, env);
+  const id = claimDisputeId(disputeId);
+  const db = database(env);
+  const row = await db.prepare("SELECT * FROM verqivia_claim_disputes WHERE dispute_id=? AND organization_id=?")
+    .bind(id, session.organization_id).first();
+  if (!row) throw new ApiError(404, "CLAIM_DISPUTE_NOT_FOUND", "The claim-dispute case was not found.");
+  const eventRows = await db.prepare(
+    "SELECT event_id,actor_type,actor_user_id,event_type,payload_json,occurred_at FROM verqivia_claim_dispute_events WHERE dispute_id=? AND organization_id=? ORDER BY occurred_at,event_id"
+  ).bind(id, session.organization_id).all();
+  return {
+    dispute: claimDisputeRecord(row),
+    events: (eventRows.results || []).map((item) => ({
+      event_id: item.event_id, actor_type: item.actor_type, actor_user_id: item.actor_user_id || null,
+      event_type: item.event_type, payload: jsonField(item.payload_json, {}), occurred_at: item.occurred_at
+    }))
+  };
+}
+
+async function supplementOrganizationClaimDispute(request, env, disputeId, payload) {
+  const session = await orgSession(request, env);
+  requireOrgRole(session, ["OWNER", "ADMIN", "EDITOR"]);
+  const id = claimDisputeId(disputeId);
+  const message = text(payload.message, "message", 3000, 20);
+  const evidenceUrls = payload.evidence_urls === undefined ? [] : payload.evidence_urls;
+  if (!Array.isArray(evidenceUrls) || evidenceUrls.length > 10) {
+    throw new ApiError(400, "INVALID_DISPUTE_EVIDENCE", "Provide no more than 10 public HTTPS evidence links.");
+  }
+  const normalizedEvidence = evidenceUrls.map((value) => {
+    const source = text(value, "evidence URL", 1000);
+    let parsed;
+    try { parsed = new URL(source); } catch { throw new ApiError(400, "INVALID_DISPUTE_EVIDENCE", "Evidence links must use HTTPS."); }
+    if (parsed.protocol !== "https:" || !parsed.hostname || parsed.username || parsed.password) {
+      throw new ApiError(400, "INVALID_DISPUTE_EVIDENCE", "Evidence links must use HTTPS and must not contain embedded credentials.");
+    }
+    return source;
+  });
+  const db = database(env);
+  const row = await db.prepare("SELECT status FROM verqivia_claim_disputes WHERE dispute_id=? AND organization_id=?")
+    .bind(id, session.organization_id).first();
+  if (!row) throw new ApiError(404, "CLAIM_DISPUTE_NOT_FOUND", "The claim-dispute case was not found.");
+  if (!["OPEN", "UNDER_REVIEW", "NEEDS_INFORMATION"].includes(row.status)) {
+    throw new ApiError(409, "DISPUTE_NOT_ACCEPTING_INFORMATION", "This case is no longer accepting additional information.");
+  }
+  const at = nowIso();
+  const nextStatus = row.status === "NEEDS_INFORMATION" ? "UNDER_REVIEW" : row.status;
+  const eventId = crypto.randomUUID();
+  const results = await db.batch([
+    db.prepare("UPDATE verqivia_claim_disputes SET status=?,updated_at=? WHERE dispute_id=? AND organization_id=? AND status=?")
+      .bind(nextStatus, at, id, session.organization_id, row.status),
+    db.prepare(
+      "INSERT INTO verqivia_claim_dispute_events(event_id,dispute_id,organization_id,actor_type,actor_user_id,event_type,payload_json,occurred_at) " +
+      "SELECT ?,?,?,'ORG_USER',?,'SUPPLEMENT_SUBMITTED',?,? WHERE EXISTS " +
+      "(SELECT 1 FROM verqivia_claim_disputes WHERE dispute_id=? AND organization_id=? AND status=? AND updated_at=?)"
+    ).bind(
+      eventId, id, session.organization_id, session.user_id,
+      canonicalJson({ message, evidence_urls: normalizedEvidence }), at,
+      id, session.organization_id, nextStatus, at
+    )
+  ]);
+  if (Number(results?.[0]?.meta?.changes || 0) !== 1 || Number(results?.[1]?.meta?.changes || 0) !== 1) {
+    throw new ApiError(409, "DISPUTE_CHANGED", "The case changed before the additional information could be saved. Reload it and try again.");
+  }
+  return { dispute_id: id, status: nextStatus, updated_at: at };
+}
+
+async function listAdminClaimDisputes(request, env, url) {
+  adminToken(request, env);
+  const filter = String(url.searchParams.get("status") || "OPEN").toUpperCase();
+  const db = database(env);
+  let rows;
+  if (filter === "ALL") {
+    rows = await db.prepare(
+      "SELECT d.*,o.organization_name,o.domain FROM verqivia_claim_disputes d JOIN verqivia_organizations o ON o.organization_id=d.organization_id ORDER BY d.submitted_at DESC LIMIT 200"
+    ).all();
+  } else {
+    if (!CLAIM_DISPUTE_STATUSES.has(filter)) throw new ApiError(400, "INVALID_DISPUTE_STATUS", "The requested claim-dispute status filter is invalid.");
+    rows = await db.prepare(
+      "SELECT d.*,o.organization_name,o.domain FROM verqivia_claim_disputes d JOIN verqivia_organizations o ON o.organization_id=d.organization_id WHERE d.status=? ORDER BY d.submitted_at DESC LIMIT 200"
+    ).bind(filter).all();
+  }
+  return { status_filter: filter, count: (rows.results || []).length, disputes: (rows.results || []).map((row) => ({
+    ...claimDisputeRecord(row),
+    organization_id: row.organization_id,
+    organization_name: row.organization_name,
+    organization_domain: row.domain,
+    submitted_by_user_id: row.submitted_by_user_id
+  })) };
+}
+
+async function getAdminClaimDispute(request, env, url) {
+  adminToken(request, env);
+  const id = claimDisputeId(url.searchParams.get("dispute_id") || "");
+  const db = database(env);
+  const row = await db.prepare(
+    "SELECT d.*,o.organization_name,o.domain FROM verqivia_claim_disputes d JOIN verqivia_organizations o ON o.organization_id=d.organization_id WHERE d.dispute_id=?"
+  ).bind(id).first();
+  if (!row) throw new ApiError(404, "CLAIM_DISPUTE_NOT_FOUND", "The claim-dispute case was not found.");
+  const eventRows = await db.prepare(
+    "SELECT event_id,organization_id,actor_type,actor_user_id,event_type,payload_json,occurred_at FROM verqivia_claim_dispute_events WHERE dispute_id=? ORDER BY occurred_at,event_id"
+  ).bind(id).all();
+  return {
+    dispute: {
+      ...claimDisputeRecord(row),
+      organization_id: row.organization_id,
+      organization_name: row.organization_name,
+      organization_domain: row.domain,
+      submitted_by_user_id: row.submitted_by_user_id
+    },
+    events: (eventRows.results || []).map((item) => ({
+      event_id: item.event_id, organization_id: item.organization_id, actor_type: item.actor_type,
+      actor_user_id: item.actor_user_id || null, event_type: item.event_type,
+      payload: jsonField(item.payload_json, {}), occurred_at: item.occurred_at
+    }))
+  };
+}
+
+async function transitionAdminClaimDispute(request, env, payload) {
+  const token = adminToken(request, env);
+  const id = claimDisputeId(payload.dispute_id);
+  const decision = text(payload.decision, "decision", 40);
+  const transition = CLAIM_DISPUTE_TRANSITIONS[decision];
+  if (!transition) throw new ApiError(400, "INVALID_DISPUTE_DECISION", "Choose a supported claim-dispute review decision.");
+  const reviewNote = text(payload.review_note, "review_note", 2000, 20);
+  let evidenceUrl = payload.evidence_url || "";
+  if (evidenceUrl) {
+    evidenceUrl = text(evidenceUrl, "evidence_url", 1000);
+    let parsed;
+    try { parsed = new URL(evidenceUrl); } catch { throw new ApiError(400, "INVALID_DISPUTE_EVIDENCE", "The review evidence link must use HTTPS."); }
+    if (parsed.protocol !== "https:" || !parsed.hostname || parsed.username || parsed.password) {
+      throw new ApiError(400, "INVALID_DISPUTE_EVIDENCE", "The review evidence link must use HTTPS and must not contain embedded credentials.");
+    }
+  }
+  const db = database(env);
+  const row = await db.prepare("SELECT status FROM verqivia_claim_disputes WHERE dispute_id=?").bind(id).first();
+  if (!row) throw new ApiError(404, "CLAIM_DISPUTE_NOT_FOUND", "The claim-dispute case was not found.");
+  const next = nextClaimDisputeStatus(row.status, decision);
+  const at = nowIso();
+  const operatorHash = await hashHex(token);
+  const payloadJson = canonicalJson({
+    decision, from_status: row.status, to_status: next.status,
+    review_note: reviewNote, evidence_url: evidenceUrl || null, operator_hash: operatorHash,
+    claim_mutated: false
+  });
+  const eventId = crypto.randomUUID();
+  const results = await db.batch([
+    db.prepare("UPDATE verqivia_claim_disputes SET status=?,updated_at=?,resolved_at=? WHERE dispute_id=? AND status=?")
+      .bind(next.status, at, ["CORRECTION_REQUIRED", "NOT_SUBSTANTIATED"].includes(next.status) ? at : null, id, row.status),
+    db.prepare(
+      "INSERT INTO verqivia_claim_dispute_events(event_id,dispute_id,organization_id,actor_type,actor_user_id,event_type,payload_json,occurred_at) " +
+      "SELECT ?,?,organization_id,'VERQIVIA_ADMIN',NULL,?,?,? FROM verqivia_claim_disputes WHERE dispute_id=? AND status=? AND updated_at=?"
+    ).bind(eventId, id, next.event_type, payloadJson, at, id, next.status, at)
+  ]);
+  if (Number(results?.[0]?.meta?.changes || 0) !== 1 || Number(results?.[1]?.meta?.changes || 0) !== 1) {
+    throw new ApiError(409, "DISPUTE_CHANGED", "The case changed before this review decision could be saved. Reload it and try again.");
+  }
+  return {
+    dispute_id: id,
+    status: next.status,
+    updated_at: at,
+    claim_changed: false,
+    note: next.status === "CORRECTION_REQUIRED"
+      ? "The dispute was upheld for correction. The published claim and its proof were not modified; a separate reviewed verification event and identity revision are required to change them."
+      : "The dispute review decision was recorded in the audit history. No identity claim or cryptographic proof was modified."
+  };
+}
+
 async function organizationUserRoleChange(request, env, payload) {
   const session = await orgSession(request, env);
   requireOrgRole(session, ["OWNER","ADMIN"]);
@@ -2036,6 +2349,9 @@ async function handleOrganizationApi(request, env, parts) {
     if (path === "login/verify") return { data: await organizationLoginVerify(request, env, payload) };
     if (path === "session/logout") return { data: await organizationLogout(request, env) };
     if (path === "profile") return { data: await organizationProfileUpdate(request, env, payload) };
+    if (path === "claim-disputes") return { data: await createOrganizationClaimDispute(request, env, payload) };
+    const disputeSupplement = /^claim-disputes\/([^/]+)\/supplement$/.exec(path);
+    if (disputeSupplement) return { data: await supplementOrganizationClaimDispute(request, env, disputeSupplement[1], payload) };
     if (path === "invitations") return { data: await organizationInviteCreate(request, env, payload) };
     if (path === "invitations/accept/start") return { data: await organizationInviteAcceptStart(request, env, payload) };
     if (path === "invitations/accept") return { data: await organizationInviteAccept(request, env, payload) };
@@ -2045,10 +2361,13 @@ async function handleOrganizationApi(request, env, parts) {
   if (method === "GET") {
     if (path === "session") return { data: await organizationSessionRead(request, env) };
     if (path === "profile") return { data: await organizationProfileRead(request, env) };
+    if (path === "claim-disputes") return { data: await listOrganizationClaimDisputes(request, env) };
+    const disputeDetail = /^claim-disputes\/([^/]+)$/.exec(path);
+    if (disputeDetail) return { data: await getOrganizationClaimDispute(request, env, disputeDetail[1]) };
     if (path === "users") return { data: await organizationUsersList(request, env) };
     if (path === "audit") return { data: await organizationAuditRead(request, env) };
   }
-  if (path.startsWith("registration/") || path.startsWith("login/") || path === "session" || path === "session/logout" || path === "profile" || path === "invitations" || path.startsWith("invitations/") || path === "users" || path.startsWith("users/") || path === "audit") {
+  if (path.startsWith("registration/") || path.startsWith("login/") || path === "session" || path === "session/logout" || path === "profile" || path === "claim-disputes" || path.startsWith("claim-disputes/") || path === "invitations" || path.startsWith("invitations/") || path === "users" || path.startsWith("users/") || path === "audit") {
     throw new ApiError(405, "METHOD_NOT_ALLOWED", "This organization API route does not support the requested method.");
   }
   throw new ApiError(404, "ORGANIZATION_ROUTE_NOT_FOUND", "The requested organization workspace route was not found.");
@@ -2073,6 +2392,8 @@ export async function handleRequest(request, env) {
       }
     }
     if (request.method === "GET" && path === "/v1/company-review/status") return jsonResponse({ data: await publicStatus(env, url.searchParams.get("record_id") || "") }, 200, corsHeaders);
+    if (request.method === "GET" && path === "/v1/admin/claim-disputes") return jsonResponse({ data: await listAdminClaimDisputes(request, env, url) }, 200, corsHeaders);
+    if (request.method === "GET" && path === "/v1/admin/claim-dispute") return jsonResponse({ data: await getAdminClaimDispute(request, env, url) }, 200, corsHeaders);
     if (request.method === "GET" && path === "/v1/admin/company-review/requests") return jsonResponse({ data: await listRequests(request, env, url) }, 200, corsHeaders);
     if (request.method === "GET" && path === "/v1/admin/company-review/request") return jsonResponse({ data: await adminRequest(request, env, url) }, 200, corsHeaders);
     if (request.method === "GET" && path === "/v1/admin/company-review/email-status") return jsonResponse({ data: await emailStatus(request, env) }, 200, corsHeaders);
@@ -2102,7 +2423,7 @@ export async function handleRequest(request, env) {
     if (request.method === "GET" && parts.length === 4 && parts[0] === "v1" && parts[1] === "procedures") {
       return jsonResponse(await getProcedure(env, parts[2], parts[3]), 200, corsHeaders);
     }
-    const postRoutes = new Set(["/v1/admin/identity/bundle","/v1/admin/email/test","/v1/admin/company-review/otp-test","/v1/admin/company-review/request","/v1/admin/company-review/resolve","/v1/company-review/details","/v1/company-review/send-code","/v1/company-review/respond"]);
+    const postRoutes = new Set(["/v1/admin/identity/bundle","/v1/admin/email/test","/v1/admin/company-review/otp-test","/v1/admin/company-review/request","/v1/admin/company-review/resolve","/v1/admin/claim-disputes/transition","/v1/company-review/details","/v1/company-review/send-code","/v1/company-review/respond"]);
     if (request.method === "POST" && postRoutes.has(path)) {
       const payload = await readJson(request);
       let result;
@@ -2111,6 +2432,7 @@ export async function handleRequest(request, env) {
       else if (path === "/v1/admin/company-review/otp-test") result = await createOtpTestInvitation(request, env);
       else if (path === "/v1/admin/company-review/request") result = await invitation(request, env, payload);
       else if (path === "/v1/admin/company-review/resolve") result = await resolveRequest(request, env, payload);
+      else if (path === "/v1/admin/claim-disputes/transition") result = await transitionAdminClaimDispute(request, env, payload);
       else if (path === "/v1/company-review/details") result = await reviewDetails(env, payload);
       else if (path === "/v1/company-review/send-code") result = await sendCode(env, payload);
       else result = await submitResponse(env, payload);
