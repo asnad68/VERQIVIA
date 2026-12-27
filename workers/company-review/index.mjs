@@ -2110,6 +2110,7 @@ async function getOrganizationClaimDispute(request, env, disputeId) {
 async function supplementOrganizationClaimDispute(request, env, disputeId, payload) {
   const session = await orgSession(request, env);
   requireOrgRole(session, ["OWNER", "ADMIN", "EDITOR"]);
+  await orgRateLimit(request, env, "claim-dispute-supplement", session.organization_id + ":" + session.user_id, 30, 3600);
   const id = claimDisputeId(disputeId);
   const message = text(payload.message, "message", 3000, 20);
   const evidenceUrls = payload.evidence_urls === undefined ? [] : payload.evidence_urls;
