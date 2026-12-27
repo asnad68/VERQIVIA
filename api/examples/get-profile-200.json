@@ -23,6 +23,13 @@
         ],
         "validity": {
           "state": "NOT_TIME_BOUNDED"
+        },
+        "evidence_provenance": {
+          "status": "PROVENANCE_COMPLETE",
+          "evidence_count": 1,
+          "complete_count": 1,
+          "missing": [],
+          "interpretation": "Source-attribution metadata is present; this does not authenticate the source or prove the claim."
         }
       }
     ],
@@ -61,5 +68,6 @@
     "protocol_version": "0.1",
     "generated_at": "2026-10-04T00:00:00Z",
     "demo": true
-  }
+  },
+  "profile_version": "0.3-draft"
 }

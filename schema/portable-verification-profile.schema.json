@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/asnad68/VERQIVIA/blob/main/schema/portable-verification-profile.schema.json",
-  "title": "VERQIVIA Portable Verification Profile 0.2-draft",
+  "title": "VERQIVIA Portable Verification Profile 0.3-draft",
   "description": "Experimental machine-readable exchange profile for portable organization and business-claim verification.",
   "type": "object",
   "additionalProperties": false,
@@ -20,7 +20,7 @@
       "const": "VERQIVIA-PORTABLE-VERIFICATION-PROFILE"
     },
     "profile_version": {
-      "const": "0.2-draft"
+      "const": "0.3-draft"
     },
     "verqivia_id": {
       "type": "string",
@@ -188,6 +188,70 @@
           },
           "validity": {
             "$ref": "#/$defs/temporalValidity"
+          },
+          "evidence_provenance": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "status",
+              "evidence_count",
+              "complete_count",
+              "missing",
+              "interpretation"
+            ],
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "NO_EVIDENCE",
+                  "PROVENANCE_COMPLETE",
+                  "PROVENANCE_PARTIAL",
+                  "UNRESOLVED"
+                ]
+              },
+              "evidence_count": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "complete_count": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "missing": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "evidence_id",
+                    "fields"
+                  ],
+                  "properties": {
+                    "evidence_id": {
+                      "type": "string",
+                      "pattern": "^EVD-[0-9]{6}$"
+                    },
+                    "fields": {
+                      "type": "array",
+                      "uniqueItems": true,
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "evidence_record",
+                          "source.title",
+                          "source.publisher",
+                          "source.accessed_at"
+                        ]
+                      }
+                    }
+                  }
+                }
+              },
+              "interpretation": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
           }
         }
       }

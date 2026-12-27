@@ -2,7 +2,7 @@
 
 ## Status
 
-This document defines an experimental **0.2-draft** exchange profile for VERQIVIA.
+This document defines an experimental **0.3-draft** exchange profile for VERQIVIA.
 
 It is a profile and adapter format, not a claim of conformance with W3C, OpenID Foundation, GLEIF, BIMI or GS1 specifications.
 
@@ -25,7 +25,7 @@ A portable profile carries the minimum structured information needed to:
 ```json
 {
   "profile_type": "VERQIVIA-PORTABLE-VERIFICATION-PROFILE",
-  "profile_version": "0.2-draft",
+  "profile_version": "0.3-draft",
   "verqivia_id": "NTH-000001",
   "subject": {
     "name": "Example Corporation",
@@ -53,7 +53,10 @@ Each claim should expose:
 - the current VERQIVIA status;
 - the current verification event when available;
 - evidence references;
-- verification scope and timing.
+- verification scope and timing;
+- an evidence-provenance assessment showing whether source title, publisher and access time are recorded.
+
+The provenance assessment checks metadata presence only. It does not authenticate a publisher, prove that a source is authoritative, or establish that a claim is true. An unresolved evidence reference is surfaced instead of being silently counted as complete.
 
 This preserves the core VERQIVIA rule:
 

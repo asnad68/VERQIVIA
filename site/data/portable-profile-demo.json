@@ -1,6 +1,6 @@
 {
   "profile_type": "VERQIVIA-PORTABLE-VERIFICATION-PROFILE",
-  "profile_version": "0.2-draft",
+  "profile_version": "0.3-draft",
   "verqivia_id": "NTH-000001",
   "subject": {
     "name": "VERQIVIA Experimental Identity",
@@ -21,6 +21,13 @@
       ],
       "validity": {
         "state": "NOT_TIME_BOUNDED"
+      },
+      "evidence_provenance": {
+        "status": "PROVENANCE_COMPLETE",
+        "evidence_count": 1,
+        "complete_count": 1,
+        "missing": [],
+        "interpretation": "Source-attribution metadata is present; this does not authenticate the source or prove the claim."
       }
     }
   ],

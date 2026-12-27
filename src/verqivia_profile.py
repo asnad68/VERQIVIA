@@ -19,7 +19,7 @@ from src.nothing_verify import (
 )
 
 PROFILE_TYPE = "VERQIVIA-PORTABLE-VERIFICATION-PROFILE"
-PROFILE_VERSION = "0.2-draft"
+PROFILE_VERSION = "0.3-draft"
 
 
 def _require(condition: bool, message: str) -> None:
@@ -32,6 +32,75 @@ def _clean_optional_str(value: Any, field: str) -> str | None:
         return None
     _require(isinstance(value, str) and value.strip(), f"{field} must be a non-empty string")
     return value.strip()
+
+
+def _evidence_provenance_assessment(
+    evidence_ids: list[str], evidence_by_id: Mapping[str, Mapping[str, Any]]
+) -> dict[str, Any]:
+    """Assess source-attribution metadata presence; never infer evidence truth."""
+    unique_ids = list(dict.fromkeys(evidence_ids))
+    if not unique_ids:
+        return {
+            "status": "NO_EVIDENCE",
+            "evidence_count": 0,
+            "complete_count": 0,
+            "missing": [],
+            "interpretation": (
+                "No evidence is referenced by this claim. This is not a claim "
+                "truth or credibility assessment."
+            ),
+        }
+
+    required_fields = ("title", "publisher", "accessed_at")
+    missing: list[dict[str, Any]] = []
+    complete_count = 0
+    unresolved = False
+
+    for evidence_id in unique_ids:
+        record = evidence_by_id.get(evidence_id)
+        if record is None:
+            unresolved = True
+            missing.append(
+                {"evidence_id": evidence_id, "fields": ["evidence_record"]}
+            )
+            continue
+
+        source = record.get("source")
+        source = source if isinstance(source, Mapping) else {}
+        absent = [
+            field
+            for field in required_fields
+            if not isinstance(source.get(field), str)
+            or not source.get(field).strip()
+        ]
+        if absent:
+            missing.append(
+                {
+                    "evidence_id": evidence_id,
+                    "fields": ["source." + field for field in absent],
+                }
+            )
+        else:
+            complete_count += 1
+
+    status = (
+        "UNRESOLVED"
+        if unresolved
+        else "PROVENANCE_COMPLETE"
+        if complete_count == len(unique_ids)
+        else "PROVENANCE_PARTIAL"
+    )
+    return {
+        "status": status,
+        "evidence_count": len(unique_ids),
+        "complete_count": complete_count,
+        "missing": missing,
+        "interpretation": (
+            "This assessment checks whether the recommended source-attribution "
+            "fields are populated. It does not authenticate the publisher, prove "
+            "that a source is authoritative, or establish that a claim is true."
+        ),
+    }
 
 
 def build_portable_profile(
@@ -79,6 +148,7 @@ def build_portable_profile(
 
     claims_report = resolution["claims"]
     events_by_id = {event["event_id"]: event for event in events}
+    evidence_by_id = {record["evidence_id"]: record for record in evidence}
     profile_claims: list[dict[str, Any]] = []
     for claim in identity["claims"]:
         report = claims_report.get(claim["claim_id"], {})
@@ -100,8 +170,12 @@ def build_portable_profile(
                 result = current_event.get("result", {})
                 if result.get("scope"):
                     item["scope"] = result["scope"]
-        if report.get("evidence_ids"):
-            item["evidence_ids"] = report["evidence_ids"]
+        evidence_ids = report.get("evidence_ids", [])
+        if evidence_ids:
+            item["evidence_ids"] = evidence_ids
+        item["evidence_provenance"] = _evidence_provenance_assessment(
+            evidence_ids, evidence_by_id
+        )
         profile_claims.append(item)
 
     subject = {

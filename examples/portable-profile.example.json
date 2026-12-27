@@ -1,6 +1,6 @@
 {
   "profile_type": "VERQIVIA-PORTABLE-VERIFICATION-PROFILE",
-  "profile_version": "0.2-draft",
+  "profile_version": "0.3-draft",
   "verqivia_id": "NTH-000001",
   "subject": {
     "name": "Example Corporation",
@@ -19,7 +19,14 @@
       "scope": "Synthetic demonstration only; this record does not verify a real organization.",
       "evidence_ids": [
         "EVD-000001"
-      ]
+      ],
+      "evidence_provenance": {
+        "status": "PROVENANCE_COMPLETE",
+        "evidence_count": 1,
+        "complete_count": 1,
+        "missing": [],
+        "interpretation": "Source-attribution metadata is present; this does not authenticate the source or prove the claim."
+      }
     }
   ],
   "relationships": [],

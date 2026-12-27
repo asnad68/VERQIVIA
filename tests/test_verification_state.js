@@ -1,6 +1,11 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { deriveRecordState, deriveClaimStatusBadge, deriveValidityState } = require("../site/assets/verification-state.js");
+const {
+  deriveRecordState,
+  deriveClaimStatusBadge,
+  deriveValidityState,
+  deriveEvidenceProvenance
+} = require("../site/assets/verification-state.js");
 
 const verifiedClaim = (validityState, status = "SOURCE-VERIFIED") => ({
   status: "SELF-CLAIMED",
@@ -91,4 +96,42 @@ test("domain-controlled source claims derive current, future, and expired state 
 
 test("source claims without a bounded review window do not imply freshness", () => {
   assert.equal(deriveValidityState({ status: "SOURCE-VERIFIED" }, new Date("2026-12-15T00:00:00Z")), "NOT_TIME_BOUNDED");
+});
+
+
+test("source attribution is complete only when title, publisher and access time are recorded", () => {
+  const result = deriveEvidenceProvenance(
+    ["EVD-1"],
+    [{
+      evidence_id: "EVD-1",
+      source: {
+        title: "Official register entry",
+        publisher: "Public Registry",
+        accessed_at: "2026-12-27T00:00:00Z"
+      }
+    }]
+  );
+  assert.equal(result.status, "PROVENANCE_COMPLETE");
+  assert.equal(result.className, "status-neutral");
+});
+
+test("missing source attribution is a warning, not a change to claim truth", () => {
+  const result = deriveEvidenceProvenance(
+    ["EVD-1"],
+    [{ evidence_id: "EVD-1", source: { title: "Source title" } }]
+  );
+  assert.equal(result.status, "PROVENANCE_PARTIAL");
+  assert.match(result.missingFields[0], /source.publisher/);
+  assert.match(result.missingFields[0], /source.accessed_at/);
+});
+
+test("missing evidence records are not silently treated as complete", () => {
+  const result = deriveEvidenceProvenance(["EVD-MISSING"], []);
+  assert.equal(result.status, "UNRESOLVED");
+  assert.equal(result.className, "status-warn");
+});
+
+test("claims without evidence are explicitly identified", () => {
+  const result = deriveEvidenceProvenance([], []);
+  assert.equal(result.status, "NO_EVIDENCE");
 });

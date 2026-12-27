@@ -52,6 +52,10 @@ class PortableProfileTests(unittest.TestCase):
         self.assertEqual(profile["profile_version"], PROFILE_VERSION)
         self.assertEqual(profile["verqivia_id"], self.identity["nothing_id"])
         self.assertNotIn("proofs", profile)
+        self.assertEqual(
+            profile["claims"][0]["evidence_provenance"]["status"],
+            "PROVENANCE_COMPLETE",
+        )
 
     def test_profile_can_include_cryptographic_proof_references(self):
         profile = build_portable_profile(
@@ -94,6 +98,31 @@ class PortableProfileTests(unittest.TestCase):
         }
         profile = build_portable_profile(identity)
         self.assertEqual(profile["status"], "REVOKED")
+
+    def test_missing_source_attribution_is_reported_without_changing_claim_status(self):
+        evidence = json.loads(json.dumps(self.evidence))
+        evidence[0]["source"].pop("publisher")
+        evidence[0]["source"].pop("accessed_at")
+        profile = build_portable_profile(
+            self.identity,
+            verification_events=self.events,
+            evidence_records=evidence,
+            procedure_registry=self.registry,
+        )
+        claim = profile["claims"][0]
+        self.assertEqual(claim["status"], "SOURCE-VERIFIED")
+        self.assertEqual(claim["evidence_provenance"]["status"], "PROVENANCE_PARTIAL")
+        self.assertEqual(
+            claim["evidence_provenance"]["missing"][0]["fields"],
+            ["source.publisher", "source.accessed_at"],
+        )
+        self.assertIn("does not authenticate", claim["evidence_provenance"]["interpretation"])
+
+    def test_claim_without_evidence_is_explicitly_reported(self):
+        profile = build_portable_profile(self.identity)
+        claim = profile["claims"][0]
+        self.assertEqual(claim["evidence_provenance"]["status"], "NO_EVIDENCE")
+        self.assertEqual(claim["evidence_provenance"]["evidence_count"], 0)
 
     def test_partial_verification_inputs_are_rejected(self):
         with self.assertRaises(ValueError):

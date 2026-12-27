@@ -568,7 +568,15 @@
         const eventStatus = event?.result?.status;
         const currentStatus = eventStatus || claim.status || claim.recorded_status || "UNKNOWN";
         const recordedStatus = claim.recorded_status || claim.status || "UNKNOWN";
-        const evidenceIds = event?.evidence || event?.evidence_ids || [];
+        const evidenceIds = [...new Set(
+          events
+            .filter((item) => item.claim_id === (claim.claim_id || claim.id))
+            .flatMap((item) => item.evidence || [])
+        )];
+        const provenance = window.VERQIVIA_VERIFICATION_STATE.deriveEvidenceProvenance(
+          evidenceIds,
+          record.evidence
+        );
         const validityState = window.VERQIVIA_VERIFICATION_STATE.deriveValidityState(claim);
         const claimBadge = window.VERQIVIA_VERIFICATION_STATE.deriveClaimStatusBadge(
           currentStatus,
@@ -596,6 +604,7 @@
               <span>Recorded: ${escapeHtml(recordedStatus)}</span>
               <span>Current event: ${escapeHtml(eventStatus || "NONE")}</span>
               <span>Evidence: ${evidenceIds.length}</span>
+              <span class="status ${provenance.className}" title="${escapeHtml(provenance.missingFields.join("; "))}">Source details: ${escapeHtml(provenance.label)}</span>
               <span class="status ${statusClass(validityState)}">Validity: ${escapeHtml(validityState)}</span>
               ${validUntil}
             </div>

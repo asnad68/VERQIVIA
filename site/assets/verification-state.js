@@ -75,6 +75,63 @@
     return { label: "FRESHNESS UNKNOWN", className: "status-warn" };
   }
 
+  function deriveEvidenceProvenance(evidenceIds, evidenceRecords) {
+    const ids = [...new Set(Array.isArray(evidenceIds) ? evidenceIds : [])];
+    if (ids.length === 0) {
+      return {
+        status: "NO_EVIDENCE",
+        label: "NO EVIDENCE",
+        className: "status-neutral",
+        missingFields: []
+      };
+    }
+
+    const records = new Map(
+      (Array.isArray(evidenceRecords) ? evidenceRecords : []).map((record) => [
+        record?.evidence_id || record?.id,
+        record
+      ])
+    );
+    const missingFields = [];
+    let completeCount = 0;
+
+    for (const id of ids) {
+      const record = records.get(id);
+      if (!record) {
+        missingFields.push(id + ": evidence_record");
+        continue;
+      }
+      const source = record.source || {};
+      const absent = ["title", "publisher", "accessed_at"].filter((field) => {
+        return typeof source[field] !== "string" || source[field].trim().length === 0;
+      });
+      if (absent.length) {
+        missingFields.push(
+          id + ": " + absent.map((field) => "source." + field).join(", ")
+        );
+      } else {
+        completeCount += 1;
+      }
+    }
+
+    const unresolved = missingFields.some((item) => item.endsWith("evidence_record"));
+    const status = unresolved
+      ? "UNRESOLVED"
+      : completeCount === ids.length
+        ? "PROVENANCE_COMPLETE"
+        : "PROVENANCE_PARTIAL";
+    return {
+      status,
+      label: status === "PROVENANCE_COMPLETE"
+        ? "ATTRIBUTION DETAILS COMPLETE"
+        : status === "PROVENANCE_PARTIAL"
+          ? "ATTRIBUTION DETAILS INCOMPLETE"
+          : "EVIDENCE REFERENCE UNRESOLVED",
+      className: status === "PROVENANCE_COMPLETE" ? "status-neutral" : "status-warn",
+      missingFields
+    };
+  }
+
   function deriveClaimStatusBadge(status, validityState) {
     if (VERIFIED_STATUSES.has(status)) {
       if (validityState === "EXPIRED") {
@@ -95,5 +152,10 @@
     return { label: status || "UNKNOWN", className: "status-neutral" };
   }
 
-  return Object.freeze({ deriveRecordState, deriveClaimStatusBadge, deriveValidityState });
+  return Object.freeze({
+    deriveRecordState,
+    deriveClaimStatusBadge,
+    deriveValidityState,
+    deriveEvidenceProvenance
+  });
 });

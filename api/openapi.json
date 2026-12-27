@@ -4,7 +4,7 @@
     "title": "VERQIVIA Verification API",
     "version": "1.0.0",
     "summary": "VERQIVIA verification, authenticated pilot intake, ingestion and billing API",
-    "description": "Deployment-neutral API contract for resolving a VERQIVIA identity into claims, evidence references, verification events and versioned procedures. The API does not turn structural validity into a universal trust score. Production authenticated writes use JWT access tokens and scope authorization. Authenticated billing provides a customer-scoped price catalog, invoice creation and entitlement reads; settlement itself is performed by the receive-only payment observation pipeline and PostgreSQL billing core. Authenticated pilot intake stores review drafts only and never creates an official identity."
+    "description": "Deployment-neutral API contract for resolving a VERQIVIA identity into claims, evidence references, verification events and versioned procedures. The API does not turn structural validity into a universal trust score. Production authenticated writes use JWT access tokens and scope authorization. Authenticated billing provides a customer-scoped price catalog, invoice creation and entitlement reads; settlement itself is performed by the receive-only payment observation pipeline and PostgreSQL billing core. Authenticated pilot intake stores review drafts only and never creates an official identity. Portable profile 0.3-draft reports source-attribution metadata completeness per claim; this is not a source-authenticity or claim-truth verdict."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
   "paths": {
@@ -3072,7 +3072,7 @@
           },
           "profile_version": {
             "type": "string",
-            "const": "0.2-draft"
+            "const": "0.3-draft"
           },
           "verqivia_id": {
             "type": "string",
@@ -3240,6 +3240,70 @@
                 },
                 "validity": {
                   "$ref": "#/components/schemas/TemporalValidityView"
+                },
+                "evidence_provenance": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "status",
+                    "evidence_count",
+                    "complete_count",
+                    "missing",
+                    "interpretation"
+                  ],
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "NO_EVIDENCE",
+                        "PROVENANCE_COMPLETE",
+                        "PROVENANCE_PARTIAL",
+                        "UNRESOLVED"
+                      ]
+                    },
+                    "evidence_count": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "complete_count": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "missing": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "evidence_id",
+                          "fields"
+                        ],
+                        "properties": {
+                          "evidence_id": {
+                            "type": "string",
+                            "pattern": "^EVD-[0-9]{6}$"
+                          },
+                          "fields": {
+                            "type": "array",
+                            "uniqueItems": true,
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "evidence_record",
+                                "source.title",
+                                "source.publisher",
+                                "source.accessed_at"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "interpretation": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
                 }
               }
             }
