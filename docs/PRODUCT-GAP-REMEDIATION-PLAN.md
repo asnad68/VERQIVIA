@@ -34,7 +34,7 @@ Use established registries, KYB providers, credential frameworks and wallets as 
 | W3C VC/OpenID exchange | Planned, not conformant today | Add versioned standards adapter and interoperability test vectors |
 | GLEIF vLEI | External ecosystem exists | Resolve/consume valid credentials; do not issue equivalent claims without qualification |
 | Continuous change monitoring | Six-hour health checks exist; not continuous source monitoring | Add per-source refresh scheduling, failure semantics and event history |
-| Dispute/correction workflow | Design gap | Build case workflow, state transitions, notifications and immutable resolution events |
+| Dispute/correction workflow | Partial controlled pilot: organization-authenticated dispute intake, claim snapshots, append-only case events and admin review transitions | Add respondent access, notifications, withdrawal, independent review governance and a separately audited correction-publication path |
 | Selective/private evidence sharing | Partially designed | Add resource-level access, expiring grants, audit trail and revocation before real confidential data |
 | Organization SSO/recovery | External configuration/implementation remain open | Implement and test OIDC/passkeys with governance and tenant isolation |
 | Independent security/privacy assessment | Not completed | Complete before consequential real data or production marketing |
@@ -54,13 +54,23 @@ The Verify Web claim card displays this assessment and missing fields. The profi
 
 Each current claim now exposes `evidence_freshness`, evaluated only against `evidence_freshness` rules in the exact registered procedure version. Procedures can set `max_age_seconds` by evidence type. No defaults have been added to the existing live procedures, so current records correctly show `UNASSESSED` until a policy owner sets and justifies a limit. Tests cover fresh, stale, missing, future and policy-unconfigured timestamps. A stale source requests a new verification, but it does not change the claim's result status.
 
-## 6. Prioritized remediation roadmap
+
+## 6. Implemented in this change set — controlled claim-dispute pilot
+
+The organization workspace can submit a dispute against a specific public identity claim, provide a reason, suggest replacement wording and attach public HTTPS references. A case stores the claim statement/status and identity revision that were visible when the report was filed. Additional material is appended as a new event.
+
+The case API is tenant-scoped for organization users; administrative review endpoints require the existing server-side admin credential. The lifecycle distinguishes open, under review, needs information, correction required and not substantiated. Database triggers prevent updates and deletes to the dispute-event history. Worker readiness also checks that the new dispute tables exist.
+
+**Important limits:** this is not yet a complete two-party appeal process. The reporting organization can see its own submitted cases; the subject organization does not yet have a respondent view or notification. There are no case-status emails or file uploads. The current review endpoints record an operator decision but do not independently establish legal authority or adjudicative correctness. A correction-required outcome does not modify the published claim or proof; publishing a correction still requires a separately authorized identity revision and immutable verification event. The status/withdrawal and notification parts of the wider lifecycle remain backlog items.
+
+
+## 7. Prioritized remediation roadmap
 ### P0 — Evidence records that stand up to scrutiny
 Build source reference, title, publisher, accessed and collected times; source method; extracted/matched fields; stable reason codes for missing/unavailable/mismatch/inconclusive. Add snapshot digest only when the captured object and retention/legal basis are defined.
 Acceptance: missing attribution visible in API/profile/UI; invalid references fail; metadata never alters claim truth; Python/browser/schema/OpenAPI tests pass.
 
 ### P1 — Freshness and lifecycle control
-Build source-specific refresh policies, last_checked_at/next_check_at, refresh outcomes, source-outage and stale states; create a new immutable verification event for each check; add dispute/correction process. Expiry must not mean false and source outage must not mean not-found.
+Build source-specific refresh policies, last_checked_at/next_check_at, refresh outcomes, source-outage and stale states; create a new immutable verification event for each check; complete the two-party dispute/correction lifecycle, notifications and separately authorized correction publication. Expiry must not mean false and source outage must not mean not-found.
 Acceptance: tests distinguish current/stale/expired/unavailable/disputed/revoked/superseded; refresh does not mutate prior evidence; customer can see why status changed.
 
 ### P1 — Standards and external identity adapters
@@ -88,12 +98,12 @@ Acceptance: integrators complete a sandbox flow without screen scraping; webhook
 Separate-database backup/restore drills; source-outage/rate-limit tests; key rotation/revocation and historical proof validation; privacy, retention/deletion and incident response; independent security assessment and remediation retest.
 Acceptance: non-production restore proves RPO/RTO; high/critical findings closed/retested; named controller/support contact published; product claims match evidence.
 
-## 7. Prove the product is better
+## 8. Prove the product is better
 Run one bounded design-partner pilot against the customer's incumbent workflow. Measure median claim-verification time, repeated evidence requests avoided, source-attribution completeness, stale-claim detection/resolution, reviewer agreement, false-positive/negative rates on a human-adjudicated test set, integration effort/cost per resolved claim, and reuse across two independent relying systems.
 
 Do not use vanity measures such as number of IDs or green badges; they can grow without delivering value or trust.
 
-## 8. What VERQIVIA should not build
+## 9. What VERQIVIA should not build
 - A proprietary global registry competing with OpenCorporates or D&B.
 - A parallel UBO/AML/sanctions bureau competing with KYB specialists.
 - A new business wallet where EU/established credential wallets should be consumed.
@@ -102,5 +112,5 @@ Do not use vanity measures such as number of IDs or green badges; they can grow 
 - A public evidence archive containing personal, confidential or licensed data.
 - Payments/wallet authorization as a distraction from the first verifiable claim workflow.
 
-## 9. Decision gate
+## 10. Decision gate
 Expand only when one buyer demonstrates in a controlled evaluation that the portable claim/evidence package reduces a real cost or operational risk compared with its incumbent process. If it cannot, change the scope rather than accumulate features.
