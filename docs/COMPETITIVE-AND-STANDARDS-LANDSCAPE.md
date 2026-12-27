@@ -1,6 +1,6 @@
 # VERQIVIA Competitive and Standards Landscape
 
-**Date checked:** 3 December 2026  
+**Date checked:** 27 December 2026  
 **Purpose:** avoid rebuilding a solved problem and define a defensible, standards-aware product wedge.
 
 ## Observed landscape
@@ -50,3 +50,11 @@ The repository's proof implementation describes itself as a project-specific v0.
 5. Update positioning only after customer evidence supports the claimed difference.
 
 This document is a preliminary strategic screen, not an exhaustive competitor analysis or legal/standards certification.
+
+## Expanded competitor review
+
+See [COMPETITIVE-REVIEW-2026-12-27.md](./COMPETITIVE-REVIEW-2026-12-27.md) for the expanded public-source comparison. It distinguishes documented product boundaries from unverified claims that a competitor lacks a capability.
+
+## Product gap remediation
+
+See [PRODUCT-GAP-REMEDIATION-PLAN.md](./PRODUCT-GAP-REMEDIATION-PLAN.md) for the claim-level evidence strategy, prioritized integrations, acceptance criteria and pilot metrics.

@@ -195,3 +195,10 @@ The following implementation work supplements P-01 through P-09; it does not clo
 - [x] Verify the scheduled Worker health workflow and recovery/incident-close path: [run #51824510025](https://github.com/asnad68/VERQIVIA/actions/runs/51824510025). The failure/incident-creation branch remains untested.
 - [ ] Complete external/legal gates listed in P-01, P-02, P-03, P-04, P-06, P-07, P-08 and P-09.
 
+
+
+## Product-differentiation work — 27 December 2026
+
+The [competitive review](./COMPETITIVE-REVIEW-2026-12-27.md) and [product gap plan](./PRODUCT-GAP-REMEDIATION-PLAN.md) are maintained separately from production gates. Portable Verification Profile advances to 0.3-draft with per-claim source-attribution metadata completeness. This is a presentation/traceability aid only; it does not authenticate sources or claims.
+
+This product work does **not** close P-01 through P-09 and does not change restrictions on real confidential data, paid infrastructure, payments or wallets.

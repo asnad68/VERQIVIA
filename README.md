@@ -83,6 +83,8 @@ See:
 - `docs/CLOUDFLARE-IDENTITY-API.md` — deployed Cloudflare Worker identity read API, D1 persistence model, admin-only ingestion route and verification boundaries.
 - `docs/ORGANIZATION-WORKSPACE.md` — DNS-verified organization registration, OTP sessions, team roles, profile editing and security boundaries.
 - `docs/INDUSTRY-BENCHMARK-AND-ROADMAP.md` — standards and platform benchmark, design decisions, weaknesses to avoid, and prioritized integration roadmap.
+- `docs/COMPETITIVE-REVIEW-2026-12-27.md` — evidence-based comparison of major business-data, KYB, continuous-monitoring and digital-identity alternatives.
+- `docs/PRODUCT-GAP-REMEDIATION-PLAN.md` — product decisions, measurable differentiation targets and staged engineering plan.
 - `docs/PILOT-SERVER-SMOKE-TEST.md` — step-by-step live pilot connection and negative security tests.
 - `docs/DOMAIN-VERIFICATION-EXPIRY.md` — explicit claim/domain validity-window behavior, expected states, and the remaining live DNS/domain-control gate.
 - `docs/DOMAIN-VERIFICATION-RENEWAL-DESIGN.md` — safe renewal design and acceptance gates; design only, not an implemented endpoint.
