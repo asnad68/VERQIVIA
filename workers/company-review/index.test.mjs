@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ApiError, canonicalJson, normalizeDomain, normalizeEmail, organizationInvitationUrl, safeEqual, validateClaims, handleRequest } from "./index.mjs";
+import { ApiError, canonicalJson, normalizeDomain, normalizeEmail, organizationInvitationUrl, safeEqual, validateClaims, validateClaimDispute, nextClaimDisputeStatus, handleRequest } from "./index.mjs";
 
 test("organization invitation URLs preserve the configured public base path and require HTTPS", () => {
   const projectUrl = new URL(organizationInvitationUrl("https://asnad68.github.io/VERQIVIA", "invite-123", "token-456"));
@@ -96,4 +96,78 @@ test("rejects browser origins outside the configured allow-list", async () => {
   }), {});
   assert.equal(response.status, 403);
   assert.equal(response.headers.get("access-control-allow-origin"), null);
+});
+
+
+test("claim dispute validator accepts a scoped report with HTTPS evidence only", () => {
+  const validated = validateClaimDispute({
+    nothing_id: "NTH-123456",
+    claim_id: "CLM-654321",
+    category: "factual_error",
+    description: "The organization name in this statement is materially incorrect.",
+    proposed_correction: "Use the registered legal name shown in the official registry.",
+    evidence_urls: ["https://registry.example/company/123"]
+  });
+  assert.equal(validated.category, "FACTUAL_ERROR");
+  assert.equal(validated.nothing_id, "NTH-123456");
+  assert.deepEqual(validated.evidence_urls, ["https://registry.example/company/123"]);
+});
+
+test("claim dispute validator rejects unsupported identifiers, categories and unsafe evidence URLs", () => {
+  const base = {
+    nothing_id: "NTH-123456",
+    claim_id: "CLM-654321",
+    category: "OTHER",
+    description: "The source appears to attribute this statement to the wrong entity.",
+    evidence_urls: []
+  };
+  assert.throws(() => validateClaimDispute({ ...base, nothing_id: "NTH-1" }), (error) =>
+    error instanceof ApiError && error.code === "INVALID_DISPUTE"
+  );
+  assert.throws(() => validateClaimDispute({ ...base, category: "APPROVE" }), (error) =>
+    error instanceof ApiError && error.code === "INVALID_DISPUTE_CATEGORY"
+  );
+  assert.throws(() => validateClaimDispute({ ...base, evidence_urls: ["http://example.com"] }), (error) =>
+    error instanceof ApiError && error.code === "INVALID_DISPUTE_EVIDENCE"
+  );
+  assert.throws(() => validateClaimDispute({ ...base, evidence_urls: ["https://user:pass@example.com/private"] }), (error) =>
+    error instanceof ApiError && error.code === "INVALID_DISPUTE_EVIDENCE"
+  );
+  assert.throws(() => validateClaimDispute({ ...base, description: "too short" }), (error) =>
+    error instanceof ApiError && error.code === "INVALID_REQUEST"
+  );
+});
+
+test("claim dispute lifecycle allows only explicit, one-way review transitions", () => {
+  assert.deepEqual(nextClaimDisputeStatus("OPEN", "start_review"), {
+    status: "UNDER_REVIEW", event_type: "REVIEW_STARTED"
+  });
+  assert.deepEqual(nextClaimDisputeStatus("NEEDS_INFORMATION", "start_review"), {
+    status: "UNDER_REVIEW", event_type: "REVIEW_STARTED"
+  });
+  assert.deepEqual(nextClaimDisputeStatus("UNDER_REVIEW", "require_correction"), {
+    status: "CORRECTION_REQUIRED", event_type: "CORRECTION_REQUIRED"
+  });
+  assert.throws(() => nextClaimDisputeStatus("CORRECTION_REQUIRED", "start_review"), (error) =>
+    error instanceof ApiError && error.code === "INVALID_DISPUTE_TRANSITION"
+  );
+  assert.throws(() => nextClaimDisputeStatus("NOT_SUBSTANTIATED", "request_information"), (error) =>
+    error instanceof ApiError && error.code === "INVALID_DISPUTE_TRANSITION"
+  );
+});
+
+test("claim dispute intake stays disabled when organization self-service is disabled", async () => {
+  const response = await handleRequest(new Request("https://worker.example/v1/organization/claim-disputes", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      nothing_id: "NTH-123456",
+      claim_id: "CLM-654321",
+      category: "OTHER",
+      description: "This public claim appears to describe a different organization."
+    })
+  }), {});
+  assert.equal(response.status, 503);
+  const body = await response.json();
+  assert.equal(body.code, "ORGANIZATION_SELF_SERVICE_DISABLED");
 });
