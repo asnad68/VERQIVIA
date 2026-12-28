@@ -141,7 +141,7 @@ jobs:
           python scripts/verify_d1_restore.py /tmp/verqivia-d1-roundtrip.sql
 
           rm -f "$RAW_SQL" /tmp/verqivia-d1-roundtrip.sql
-          sha256sum "$ENCRYPTED_SQL" | awk '{print $1 "  VERQIVIA-D1-backup.sql.enc"}' > backup-output/VERQIVIA-D1-backup.sql.enc.sha256
+          sha256sum "$ENCRYPTED_SQL" | awk '{print $1 "  VERQIVIA-D1-backup.v2.enc"}' > backup-output/VERQIVIA-D1-backup.v2.enc.sha256
 
           {
             echo "VERQIVIA encrypted D1 backup"
@@ -150,6 +150,8 @@ jobs:
             echo "Database: verqivia-company-review-db"
             echo "Worker: verqivia-company-review"
             echo "Git commit: $GITHUB_SHA"
+            echo "Encrypted artifact: VERQIVIA-D1-backup.v2.enc"
+            echo "Checksum artifact: VERQIVIA-D1-backup.v2.enc.sha256"
             echo "Encryption: versioned VERQIVIA v2 AES-256-GCM with PBKDF2-HMAC-SHA256 (600000 iterations)"
             echo "Integrity: AES-GCM authentication tag, SHA-256 checksum, decrypt/compare and isolated SQLite restore check"
             echo "Plaintext SQL was deleted before upload."
@@ -159,7 +161,7 @@ jobs:
           } > backup-output/BACKUP-MANIFEST.txt
 
           echo "Encrypted SQL export created and decrypt/compare verification passed."
-          ls -lh "$ENCRYPTED_SQL" backup-output/VERQIVIA-D1-backup.sql.enc.sha256
+          ls -lh "$ENCRYPTED_SQL" backup-output/VERQIVIA-D1-backup.v2.enc.sha256
 
       - name: Upload encrypted D1 backup artifact
         uses: actions/upload-artifact@v4
@@ -167,7 +169,7 @@ jobs:
           name: VERQIVIA-D1-encrypted-backup
           path: |
             backup-output/VERQIVIA-D1-backup.sql.enc
-            backup-output/VERQIVIA-D1-backup.sql.enc.sha256
+            backup-output/VERQIVIA-D1-backup.v2.enc.sha256
             backup-output/BACKUP-MANIFEST.txt
           if-no-files-found: error
           retention-days: 90
