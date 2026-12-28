@@ -160,6 +160,12 @@ jobs:
             echo "This export does not contain Cloudflare Worker secret values or DNS records."
           } > backup-output/BACKUP-MANIFEST.txt
 
+          # Fail closed unless the encrypted payload and its checksum both exist
+          # and the checksum verifies before GitHub Actions uploads the artifact.
+          test -s "$ENCRYPTED_SQL" || { echo "::error::The encrypted D1 backup file is missing."; exit 1; }
+          test -s backup-output/VERQIVIA-D1-backup.v2.enc.sha256 || { echo "::error::The encrypted D1 backup checksum file is missing."; exit 1; }
+          (cd backup-output && sha256sum --check VERQIVIA-D1-backup.v2.enc.sha256)
+
           echo "Encrypted SQL export created and decrypt/compare verification passed."
           ls -lh "$ENCRYPTED_SQL" backup-output/VERQIVIA-D1-backup.v2.enc.sha256
 
@@ -168,7 +174,7 @@ jobs:
         with:
           name: VERQIVIA-D1-encrypted-backup
           path: |
-            backup-output/VERQIVIA-D1-backup.sql.enc
+            backup-output/VERQIVIA-D1-backup.v2.enc
             backup-output/VERQIVIA-D1-backup.v2.enc.sha256
             backup-output/BACKUP-MANIFEST.txt
           if-no-files-found: error
