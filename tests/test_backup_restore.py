@@ -59,6 +59,10 @@ class D1RestoreValidationTests(unittest.TestCase):
         self.assertEqual(result["identity_count"], 2)
         self.assertEqual(result["proof_count"], 1)
         self.assertEqual(result["demo_proof_id"], DEMO_PROOF["envelope_id"])
+        self.assertEqual(result["table_row_counts"]["verqivia_identities"], 2)
+        self.assertEqual(result["table_row_counts"]["verqivia_proofs"], 1)
+        self.assertEqual(result["total_row_count"], 3)
+        self.assertEqual(result["total_row_count"], sum(result["table_row_counts"].values()))
 
     def test_missing_canonical_demo_record_is_rejected(self):
         with sqlite3.connect(":memory:") as connection:
