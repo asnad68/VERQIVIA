@@ -221,12 +221,20 @@ async function importSql(accountId, token, databaseId, sqlBytes) {
   return { status: state.status, etag, filename };
 }
 
-async function verifyRemoteDatabase(accountId, token, databaseId, expected, demoProof) {
-  const integrity = await queryDatabase(accountId, token, databaseId, "PRAGMA integrity_check");
-  const integrityValues = integrity.results.flatMap((row) => Object.values(row));
-  if (integrityValues.length !== 1 || integrityValues[0] !== "ok") {
-    throw new Error("The temporary D1 did not pass PRAGMA integrity_check.");
+export function assertQuickCheckResult(result) {
+  const values = Array.isArray(result?.results)
+    ? result.results.flatMap((row) => Object.values(row))
+    : [];
+  if (values.length !== 1 || String(values[0]).toLowerCase() !== "ok") {
+    throw new Error("The temporary D1 did not pass PRAGMA quick_check.");
   }
+}
+
+async function verifyRemoteDatabase(accountId, token, databaseId, expected, demoProof) {
+  // Cloudflare D1 explicitly supports quick_check; integrity_check is not a
+  // supported D1 PRAGMA and can fail with SQLITE_AUTH / API error 7500.
+  const quickCheck = await queryDatabase(accountId, token, databaseId, "PRAGMA quick_check");
+  assertQuickCheckResult(quickCheck);
 
   const foreignKeys = await queryDatabase(accountId, token, databaseId, "PRAGMA foreign_key_check");
   if (foreignKeys.results.length !== 0) {
