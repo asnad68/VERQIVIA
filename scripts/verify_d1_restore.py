@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Import and validate a Cloudflare D1 SQL export in an isolated SQLite database."""
+"""Import and validate a Cloudflare D1 SQL export in isolated SQLite."""
 from __future__ import annotations
 
 import argparse
@@ -43,7 +43,7 @@ class RestoreValidationError(Exception):
 
 
 def load_expected_demo_proof() -> dict[str, Any]:
-    """Load the canonical proof fixture instead of duplicating its ID in code."""
+    """Load the canonical synthetic proof fixture instead of duplicating its ID."""
     try:
         proof = json.loads(DEMO_PROOF_PATH.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -65,7 +65,7 @@ def load_expected_demo_proof() -> dict[str, Any]:
     return proof
 
 
-def verify_sql_dump(sql_path: Path) -> dict[str, int | str]:
+def verify_sql_dump(sql_path: Path) -> dict[str, Any]:
     sql_path = Path(sql_path)
     if not sql_path.is_file():
         raise RestoreValidationError("The SQL export file does not exist.")
@@ -96,13 +96,13 @@ def verify_sql_dump(sql_path: Path) -> dict[str, int | str]:
             if violations:
                 raise RestoreValidationError("The restored database contains foreign-key violations.")
 
-            tables = {
+            tables = sorted(
                 row[0]
                 for row in connection.execute(
-                    "SELECT name FROM sqlite_master WHERE type='table'"
+                    "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
                 ).fetchall()
-            }
-            missing = sorted(REQUIRED_TABLES - tables)
+            )
+            missing = sorted(REQUIRED_TABLES - set(tables))
             if missing:
                 raise RestoreValidationError(
                     "The restored database is missing required tables: " + ", ".join(missing)
@@ -149,23 +149,24 @@ def verify_sql_dump(sql_path: Path) -> dict[str, int | str]:
                     "The public-source research record must not inherit a VERQIVIA-issued proof."
                 )
 
+            table_row_counts: dict[str, int] = {}
+            for table in tables:
+                # The table names came from SQLite metadata; quote them as identifiers.
+                quoted_table = '"' + table.replace('"', '""') + '"'
+                row = connection.execute(f"SELECT COUNT(*) FROM {quoted_table}").fetchone()
+                table_row_counts[table] = int(row[0])
+
             return {
                 "integrity": "ok",
                 "table_count": len(tables),
-                "identity_count": connection.execute(
-                    "SELECT COUNT(*) FROM verqivia_identities"
-                ).fetchone()[0],
-                "evidence_count": connection.execute(
-                    "SELECT COUNT(*) FROM verqivia_evidence"
-                ).fetchone()[0],
-                "verification_event_count": connection.execute(
-                    "SELECT COUNT(*) FROM verqivia_verification_events"
-                ).fetchone()[0],
-                "proof_count": connection.execute(
-                    "SELECT COUNT(*) FROM verqivia_proofs"
-                ).fetchone()[0],
+                "identity_count": table_row_counts["verqivia_identities"],
+                "evidence_count": table_row_counts["verqivia_evidence"],
+                "verification_event_count": table_row_counts["verqivia_verification_events"],
+                "proof_count": table_row_counts["verqivia_proofs"],
                 "demo_proof_id": expected_demo_proof["envelope_id"],
                 "required_table_count": len(REQUIRED_TABLES),
+                "total_row_count": sum(table_row_counts.values()),
+                "table_row_counts": table_row_counts,
             }
         finally:
             connection.close()
@@ -174,12 +175,20 @@ def verify_sql_dump(sql_path: Path) -> dict[str, int | str]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Restore-check a Cloudflare D1 SQL export in temporary SQLite.")
     parser.add_argument("sql_file", type=Path)
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Emit machine-readable JSON including per-table row counts.",
+    )
     args = parser.parse_args(argv)
     try:
         result = verify_sql_dump(args.sql_file)
-        print("VERQIVIA D1 RESTORE CHECK: OK")
-        for key, value in result.items():
-            print(f"{key}: {value}")
+        if args.json:
+            print(json.dumps(result, sort_keys=True))
+        else:
+            print("VERQIVIA D1 RESTORE CHECK: OK")
+            for key, value in result.items():
+                print(f"{key}: {value}")
         return 0
     except (RestoreValidationError, OSError) as exc:
         print("VERQIVIA D1 RESTORE CHECK: FAILED — " + str(exc), file=sys.stderr)
