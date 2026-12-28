@@ -127,10 +127,63 @@ function corsFor(request, env) {
   return headers;
 }
 async function readJson(request) {
-  const length = Number(request.headers.get("Content-Length") || "0");
-  if (Number.isFinite(length) && length > MAX_BODY_BYTES) throw new ApiError(413, "BODY_TOO_LARGE", "The request body is too large.");
-  const raw = await request.text();
-  if (new TextEncoder().encode(raw).byteLength > MAX_BODY_BYTES) throw new ApiError(413, "BODY_TOO_LARGE", "The request body is too large.");
+  const declaredLength = request.headers.get("Content-Length");
+  if (declaredLength !== null) {
+    const normalizedLength = declaredLength.trim();
+    if (!/^\d+$/.test(normalizedLength)) {
+      throw new ApiError(400, "INVALID_CONTENT_LENGTH", "The request Content-Length header is invalid.");
+    }
+    const length = Number(normalizedLength);
+    if (!Number.isSafeInteger(length)) {
+      throw new ApiError(400, "INVALID_CONTENT_LENGTH", "The request Content-Length header is invalid.");
+    }
+    if (length > MAX_BODY_BYTES) {
+      throw new ApiError(413, "BODY_TOO_LARGE", "The request body is too large.");
+    }
+  }
+
+  // Enforce the limit while reading, not after request.text() has buffered an
+  // arbitrarily large chunked body in memory.
+  const chunks = [];
+  let totalBytes = 0;
+  if (request.body) {
+    const reader = request.body.getReader();
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!(value instanceof Uint8Array)) {
+          throw new ApiError(400, "INVALID_JSON", "The request body must be a byte stream containing JSON.");
+        }
+        totalBytes += value.byteLength;
+        if (totalBytes > MAX_BODY_BYTES) {
+          try { await reader.cancel(); } catch {}
+          throw new ApiError(413, "BODY_TOO_LARGE", "The request body is too large.");
+        }
+        chunks.push(value);
+      }
+    } catch (error) {
+      try { await reader.cancel(); } catch {}
+      throw error;
+    } finally {
+      reader.releaseLock();
+    }
+  }
+
+  const bytes = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+
+  let raw;
+  try {
+    raw = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw new ApiError(400, "INVALID_JSON", "The request body must be valid UTF-8 JSON.");
+  }
+
   try {
     const value = JSON.parse(raw || "{}");
     if (!value || Array.isArray(value) || typeof value !== "object") throw new Error("not object");
