@@ -51,6 +51,58 @@ test("constant-time comparison helper rejects mismatches", () => {
   assert.equal(safeEqual("abc", "ab"), false);
 });
 
+test("rejects oversized declared JSON bodies before parsing", async () => {
+  const request = new Request("https://worker.example/v1/admin/email/test", {
+    method: "POST",
+    headers: { "content-length": "65537" },
+  });
+  const response = await handleRequest(request, {});
+  assert.equal(response.status, 413);
+  const body = await response.json();
+  assert.equal(body.code, "BODY_TOO_LARGE");
+});
+
+test("rejects oversized chunked JSON bodies and cancels the stream", async () => {
+  let cancelled = false;
+  let pulls = 0;
+  const bodyStream = new ReadableStream({
+    pull(controller) {
+      pulls += 1;
+      if (pulls <= 3) controller.enqueue(new Uint8Array(40 * 1024));
+      else controller.close();
+    },
+    cancel() { cancelled = true; },
+  });
+  const request = new Request("https://worker.example/v1/admin/email/test", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: bodyStream,
+    duplex: "half",
+  });
+  const response = await handleRequest(request, {});
+  assert.equal(response.status, 413);
+  assert.equal((await response.json()).code, "BODY_TOO_LARGE");
+  assert.equal(cancelled, true);
+});
+
+test("rejects malformed Content-Length and invalid UTF-8 request bodies", async () => {
+  const malformedLength = await handleRequest(new Request("https://worker.example/v1/admin/email/test", {
+    method: "POST",
+    headers: { "content-length": "not-a-number" },
+  }), {});
+  assert.equal(malformedLength.status, 400);
+  assert.equal((await malformedLength.json()).code, "INVALID_CONTENT_LENGTH");
+
+  const invalidUtf8 = await handleRequest(new Request("https://worker.example/v1/admin/email/test", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: new Uint8Array([0xc3, 0x28]),
+  }), {});
+  assert.equal(invalidUtf8.status, 400);
+  assert.equal((await invalidUtf8.json()).code, "INVALID_JSON");
+});
+
+
 test("live endpoints fail closed if database is not configured", async () => {
   const response = await handleRequest(new Request("https://worker.example/v1/company-review/status?record_id=NTH-1"), {});
   assert.equal(response.status, 503);
