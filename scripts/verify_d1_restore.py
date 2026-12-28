@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import json
+import re
 import sqlite3
 import sys
 import tempfile
 from pathlib import Path
+from typing import Any
 
 REQUIRED_TABLES = {
     "company_confirmation_requests",
@@ -25,11 +28,41 @@ REQUIRED_TABLES = {
     "verqivia_org_invitations",
     "verqivia_org_audit",
     "verqivia_org_rate_limits",
+    "verqivia_claim_disputes",
+    "verqivia_claim_dispute_events",
 }
+
+ROOT = Path(__file__).resolve().parents[1]
+DEMO_PROOF_PATH = ROOT / "site" / "data" / "demo-proof.json"
+SYNTHETIC_IDENTITY_ID = "NTH-000001"
+PUBLIC_SOURCE_IDENTITY_ID = "NTH-000002"
 
 
 class RestoreValidationError(Exception):
     pass
+
+
+def load_expected_demo_proof() -> dict[str, Any]:
+    """Load the canonical proof fixture instead of duplicating its ID in code."""
+    try:
+        proof = json.loads(DEMO_PROOF_PATH.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise RestoreValidationError(
+            "The repository's canonical synthetic demo proof fixture is unavailable or invalid."
+        ) from exc
+
+    if (
+        not isinstance(proof, dict)
+        or not isinstance(proof.get("envelope_id"), str)
+        or not re.fullmatch(r"CRD-\d{6}", proof["envelope_id"])
+        or proof.get("version") != "0.1"
+        or proof.get("resource_type") != "identity"
+        or proof.get("resource_id") != SYNTHETIC_IDENTITY_ID
+    ):
+        raise RestoreValidationError(
+            "The canonical demo proof fixture must identify one CRD proof for NTH-000001."
+        )
+    return proof
 
 
 def verify_sql_dump(sql_path: Path) -> dict[str, int | str]:
@@ -42,6 +75,8 @@ def verify_sql_dump(sql_path: Path) -> dict[str, int | str]:
         raise RestoreValidationError("The SQL export is not readable UTF-8 text.") from exc
     if not sql_text.strip():
         raise RestoreValidationError("The SQL export is empty.")
+
+    expected_demo_proof = load_expected_demo_proof()
 
     with tempfile.TemporaryDirectory(prefix="verqivia-d1-restore-check-") as directory:
         database_path = Path(directory) / "restored.sqlite"
@@ -76,24 +111,38 @@ def verify_sql_dump(sql_path: Path) -> dict[str, int | str]:
             identity_ids = {
                 row[0]
                 for row in connection.execute(
-                    "SELECT nothing_id FROM verqivia_identities WHERE nothing_id IN ('NTH-000001','NTH-000002')"
+                    "SELECT nothing_id FROM verqivia_identities WHERE nothing_id IN (?, ?)",
+                    (SYNTHETIC_IDENTITY_ID, PUBLIC_SOURCE_IDENTITY_ID),
                 ).fetchall()
             }
-            if identity_ids != {"NTH-000001", "NTH-000002"}:
+            expected_identity_ids = {SYNTHETIC_IDENTITY_ID, PUBLIC_SOURCE_IDENTITY_ID}
+            if identity_ids != expected_identity_ids:
                 raise RestoreValidationError(
                     "The two canonical public demo identities are not both present after restore."
                 )
 
-            synthetic_proof = connection.execute(
-                "SELECT COUNT(*) FROM verqivia_proofs WHERE envelope_id='CRD-000001' AND nothing_id='NTH-000001'"
-            ).fetchone()[0]
-            if synthetic_proof != 1:
+            proof_rows = connection.execute(
+                "SELECT nothing_id, record_json FROM verqivia_proofs WHERE envelope_id=?",
+                (expected_demo_proof["envelope_id"],),
+            ).fetchall()
+            if len(proof_rows) != 1 or proof_rows[0][0] != SYNTHETIC_IDENTITY_ID:
                 raise RestoreValidationError(
-                    "The signed synthetic demo proof CRD-000001 is missing or mislinked."
+                    "The canonical synthetic demo proof is missing or linked to the wrong identity."
+                )
+            try:
+                stored_demo_proof = json.loads(proof_rows[0][1])
+            except (TypeError, json.JSONDecodeError) as exc:
+                raise RestoreValidationError(
+                    "The stored synthetic demo proof is not valid JSON."
+                ) from exc
+            if stored_demo_proof != expected_demo_proof:
+                raise RestoreValidationError(
+                    "The stored synthetic demo proof does not match the repository's canonical fixture."
                 )
 
             spacex_proofs = connection.execute(
-                "SELECT COUNT(*) FROM verqivia_proofs WHERE nothing_id='NTH-000002'"
+                "SELECT COUNT(*) FROM verqivia_proofs WHERE nothing_id=?",
+                (PUBLIC_SOURCE_IDENTITY_ID,),
             ).fetchone()[0]
             if spacex_proofs != 0:
                 raise RestoreValidationError(
@@ -115,6 +164,8 @@ def verify_sql_dump(sql_path: Path) -> dict[str, int | str]:
                 "proof_count": connection.execute(
                     "SELECT COUNT(*) FROM verqivia_proofs"
                 ).fetchone()[0],
+                "demo_proof_id": expected_demo_proof["envelope_id"],
+                "required_table_count": len(REQUIRED_TABLES),
             }
         finally:
             connection.close()
