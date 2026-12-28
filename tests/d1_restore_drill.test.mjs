@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  assertQuickCheckResult,
   assertSafeImport,
   resolveCreationPlacement,
   stableJson,
@@ -67,6 +68,23 @@ test("rejects per-table counts that do not sum to the expected total", () => {
   assert.throws(
     () => assertSafeImport({ ...validReport, total_row_count: 8 }, 1024),
     /do not add up/,
+  );
+});
+
+test("accepts Cloudflare D1 quick_check success result", () => {
+  assert.doesNotThrow(() => assertQuickCheckResult({
+    results: [{ quick_check: "ok" }],
+  }));
+});
+
+test("rejects a failed or malformed Cloudflare D1 quick_check result", () => {
+  assert.throws(
+    () => assertQuickCheckResult({ results: [{ quick_check: "database disk image is malformed" }] }),
+    /did not pass PRAGMA quick_check/,
+  );
+  assert.throws(
+    () => assertQuickCheckResult({ results: [] }),
+    /did not pass PRAGMA quick_check/,
   );
 });
 
