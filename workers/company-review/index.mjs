@@ -1267,16 +1267,35 @@ async function cleanupExpiredOrganizationArtifacts(db, now = nowIso()) {
   // and audit history is not deleted by this helper. These are technical TTLs,
   // not a substitute for the pending legal privacy/retention policy.
   const cutoff = (days) => new Date(Date.parse(now) - days * 24 * 60 * 60 * 1000).toISOString();
-  await db.prepare("DELETE FROM verqivia_org_auth_challenges WHERE expires_at <= ?").bind(cutoff(7)).run();
-  await db.prepare("DELETE FROM verqivia_org_sessions WHERE (expires_at <= ? OR revoked_at IS NOT NULL AND revoked_at <= ?)").bind(cutoff(30), cutoff(30)).run();
-  await db.prepare("DELETE FROM verqivia_org_rate_limits WHERE window_started_at <= ?").bind(cutoff(7)).run();
-  await db.prepare("UPDATE verqivia_org_invitations SET status='EXPIRED' WHERE status='PENDING' AND expires_at <= ?").bind(now).run();
-  await db.prepare("DELETE FROM verqivia_org_invitations WHERE status IN ('EXPIRED','REVOKED','ACCEPTED') AND expires_at <= ? AND created_at <= ?")
-    .bind(cutoff(30), cutoff(30)).run();
-  await db.prepare(
+  const challenges = await db.prepare(
+    "DELETE FROM verqivia_org_auth_challenges WHERE expires_at <= ?"
+  ).bind(cutoff(7)).run();
+  const sessions = await db.prepare(
+    "DELETE FROM verqivia_org_sessions WHERE (expires_at <= ? OR revoked_at IS NOT NULL AND revoked_at <= ?)"
+  ).bind(cutoff(30), cutoff(30)).run();
+  const limits = await db.prepare(
+    "DELETE FROM verqivia_org_rate_limits WHERE window_started_at <= ?"
+  ).bind(cutoff(7)).run();
+  const expiredInvites = await db.prepare(
+    "UPDATE verqivia_org_invitations SET status='EXPIRED' WHERE status='PENDING' AND expires_at <= ?"
+  ).bind(now).run();
+  const oldInvites = await db.prepare(
+    "DELETE FROM verqivia_org_invitations WHERE status IN ('EXPIRED','REVOKED','ACCEPTED') AND expires_at <= ? AND created_at <= ?"
+  ).bind(cutoff(30), cutoff(30)).run();
+  const pendingOrganizations = await db.prepare(
     "DELETE FROM verqivia_organizations WHERE state IN ('PENDING_DNS','PENDING_OWNER') AND updated_at <= ? " +
     "AND NOT EXISTS (SELECT 1 FROM verqivia_org_auth_challenges WHERE organization_id=verqivia_organizations.organization_id)"
   ).bind(cutoff(30)).run();
+
+  const changes = (result) => Number(result?.meta?.changes || 0);
+  return {
+    auth_challenges_deleted: changes(challenges),
+    sessions_deleted: changes(sessions),
+    rate_limit_buckets_deleted: changes(limits),
+    invitations_expired: changes(expiredInvites),
+    old_invitations_deleted: changes(oldInvites),
+    pending_organizations_deleted: changes(pendingOrganizations),
+  };
 }
 function dnsTxtValue(value) {
   const raw = String(value || "").trim();
@@ -2502,4 +2521,34 @@ export async function handleRequest(request, env) {
     return jsonResponse(errorPayload(status, code, detail), status, corsHeaders || {});
   }
 }
-export default { async fetch(request, env) { return handleRequest(request, env); } };
+export default {
+  async fetch(request, env) {
+    return handleRequest(request, env);
+  },
+  async scheduled(controller, env) {
+    const scheduledTime = Number(controller?.scheduledTime);
+    const cleanupAt = Number.isFinite(scheduledTime) && Number.isFinite(new Date(scheduledTime).getTime())
+      ? new Date(scheduledTime).toISOString()
+      : nowIso();
+    const cron = typeof controller?.cron === "string" ? controller.cron : "unknown";
+    try {
+      const counts = await cleanupExpiredOrganizationArtifacts(database(env), cleanupAt);
+      console.log(JSON.stringify({
+        event: "organization_artifact_cleanup",
+        outcome: "success",
+        scheduled_at: cleanupAt,
+        cron,
+        ...counts,
+      }));
+    } catch (error) {
+      console.error(JSON.stringify({
+        event: "organization_artifact_cleanup",
+        outcome: "failed",
+        scheduled_at: cleanupAt,
+        cron,
+        error_code: typeof error?.code === "string" ? error.code : "CLEANUP_FAILED",
+      }));
+      throw error;
+    }
+  },
+};
