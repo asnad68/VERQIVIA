@@ -1,6 +1,6 @@
 # VERQIVIA — Production Completion Roadmap
 
-**Last updated:** 25 December 2026  
+**Last updated:** 29 December 2026  
 **Status:** Open — production gates are not yet closed  
 **Canonical tracker:** this document  
 **Related documents:** [Repository roadmap](ROADMAP.md), [Release readiness](RELEASE-READINESS.md)
@@ -23,7 +23,7 @@ A workstream may be marked **DONE — VERIFIED** only when its acceptance criter
 
 | ID | Workstream | Current status | Exit evidence |
 |---|---|---|---|
-| P-01 | Live D1 backup and separate-database restore | **INCOMPLETE** — helper and CI validation exist; no live D1 recovery drill is evidenced | Encrypted live export, successful restore to a separate D1 database, integrity/reconciliation report, documented RPO/RTO and repeatable runbook |
+| P-01 | Live D1 backup and separate-database restore | **INCOMPLETE — live export and encrypted artifact verified; isolated import completed, but the prior remote-validation stage failed with Cloudflare error 7500. PR #68 now replaces remote PRAGMA checks with read-only SELECT comparisons; a fresh passing restore drill is still required.** | Successful re-run against a separate D1, schema/data reconciliation, confirmed cleanup, and documented RPO/RTO plus repeatable runbook |
 | P-02 | Cloudflare configuration backup and recovery | **BLOCKED / UNVERIFIED** — the recorded run returns HTTP 403 specifically on the DNS-records endpoint; the likely missing permission is Zone-scoped `DNS Read`. Zone listing/details succeeded, but Worker-settings/routes scopes remain untested. | Least-privilege read access validated against each endpoint, successful encrypted configuration archive, secret re-provisioning inventory, and recovery drill |
 | P-03 | Data-controller identity, privacy and retention/deletion policy | **INCOMPLETE — external/legal decisions required** | Named responsible legal entity/controller, privacy contact, data map, lawful-basis assessment, processor/subprocessor and location inventory, retention schedule, tested deletion and backup-expiry procedure |
 | P-04 | Independent security assessment and penetration test | **NOT STARTED** | Independent scoped assessment, findings register, remediation evidence, retest and signed closure report |
@@ -37,15 +37,14 @@ A workstream may be marked **DONE — VERIFIED** only when its acceptance criter
 
 ### P-01 — Real D1 backup and restore to a separate D1 database
 
-**What is already present:** the repository contains a versioned AES-256-GCM backup helper, authenticated decryption, SQL restore validation, regression tests, and manually triggered backup workflows. The automated checks validate the backup format and a local SQLite import. They do not prove that the live Cloudflare D1 database can be exported and restored.
+**Verified evidence as of 29 December 2026:** live D1 backup run [#52391760390](https://github.com/asnad68/VERQIVIA/actions/runs/52391760390) completed successfully, uploaded the encrypted V2 payload plus checksum and manifest, and passed authenticated decryption and local SQLite validation. The separate-D1 restore drill then completed the import into a temporary D1 but failed during remote verification with Cloudflare HTTP 400 / error code 7500; its report confirmed that the temporary database was deleted. The production database was not targeted for import or deletion. PR [#68](https://github.com/asnad68/VERQIVIA/pull/68) is now merged; it replaces remote PRAGMA checks with read-only SELECT-based schema and record comparisons and records the failing stage. This fix is not considered proven until the restore drill is re-run successfully.
 
 **Remaining work:**
-1. Confirm the production D1 database binding and the exact database being backed up.
-2. Run an encrypted export from the real D1 database using the approved Cloudflare access path.
-3. Create or identify a separate recovery D1 database. Do not overwrite or point the restore command at production.
-4. Restore the export into that recovery database and verify schema/migrations, SQLite integrity, foreign keys, expected records, identity-to-evidence/event/proof relationships, and record counts.
-5. Record the backup timestamp, artifact checksum, encryption-format version, restore duration, recovery point objective (RPO), and recovery time objective (RTO).
-6. Document key custody, rotation, retention, expiry, and who is authorized to perform recovery. Run a repeat drill.
+1. Re-run the isolated restore drill against successful backup run `52391760390` after the PR #68 fix; do not restore into production.
+2. Confirm remote schema fingerprint, per-table and total row counts, both synthetic identities, the canonical proof record, and proof isolation for the research identity all match the local validation.
+3. Confirm the exact temporary D1 created by the run is deleted and the report artifact shows `status: passed` and `cleanup: deleted`.
+4. Record the backup timestamp, checksum, encryption-format version and actual restore duration. Do not declare RPO/RTO measured until they have been explicitly measured.
+5. Document key custody, rotation, retention, expiry, and the authorized recovery operator; then repeat the drill to establish repeatability.
 
 **Gate closes when:** a dated report links the encrypted backup artifact metadata (not its secret), the separate-D1 restore result, reconciliation checks, and an operator-readable runbook. Local tests alone do not close this gate.
 
