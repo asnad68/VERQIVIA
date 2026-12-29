@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { ApiError, canonicalJson, normalizeDomain, normalizeEmail, organizationInvitationUrl, safeEqual, validateClaims, validateClaimDispute, nextClaimDisputeStatus, hashHex, handleRequest } from "./index.mjs";
+import companyReviewWorker from "./index.mjs";
 
 test("organization invitation URLs preserve the configured public base path and require HTTPS", () => {
   const projectUrl = new URL(organizationInvitationUrl("https://asnad68.github.io/VERQIVIA", "invite-123", "token-456"));
@@ -490,4 +492,54 @@ test("claim dispute API rejects unauthenticated submission and failed admin deci
   assert.equal(noAdmin.status, 403);
   assert.equal((await noAdmin.json()).code, "ADMIN_AUTH_FAILED");
   assert.equal(DB.disputes.size, 0);
+});
+
+
+test("daily Worker cron invokes cleanup for all expired organization security artifacts", async () => {
+  const calls = [];
+  const scheduledTime = Date.parse("2026-12-29T03:17:00.000Z");
+  const env = {
+    DB: {
+      prepare(sql) {
+        return {
+          bind(...values) {
+            return {
+              async run() {
+                calls.push({ sql, values });
+                return { meta: { changes: calls.length } };
+              }
+            };
+          }
+        };
+      }
+    }
+  };
+
+  assert.equal(typeof companyReviewWorker.scheduled, "function");
+  await companyReviewWorker.scheduled(
+    { cron: "17 3 * * *", scheduledTime },
+    env,
+    {},
+  );
+
+  assert.equal(calls.length, 6);
+  assert.match(calls[0].sql, /DELETE FROM verqivia_org_auth_challenges/);
+  assert.match(calls[1].sql, /DELETE FROM verqivia_org_sessions/);
+  assert.match(calls[2].sql, /DELETE FROM verqivia_org_rate_limits/);
+  assert.match(calls[3].sql, /UPDATE verqivia_org_invitations SET status='EXPIRED'/);
+  assert.match(calls[4].sql, /DELETE FROM verqivia_org_invitations/);
+  assert.match(calls[5].sql, /DELETE FROM verqivia_organizations/);
+  assert.equal(
+    calls[0].values[0],
+    new Date(scheduledTime - 7 * 24 * 60 * 60 * 1000).toISOString(),
+  );
+  assert.equal(
+    calls[1].values[0],
+    new Date(scheduledTime - 30 * 24 * 60 * 60 * 1000).toISOString(),
+  );
+});
+
+test("Wrangler config enables the daily cleanup cron in UTC", async () => {
+  const wrangler = await readFile(new URL("../../wrangler.toml", import.meta.url), "utf8");
+  assert.match(wrangler, /\[triggers\]\s*crons\s*=\s*\[\s*"17 3 \* \* \*"\s*\]/s);
 });

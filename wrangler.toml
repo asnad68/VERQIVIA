@@ -17,3 +17,8 @@ binding = "DB"
 database_name = "verqivia-company-review-db"
 database_id = "00000000-0000-0000-0000-000000000000"
 migrations_dir = "workers/company-review/migrations"
+
+# Daily cleanup for expired organization authentication challenges, sessions,
+# invitation records, and rate-limit buckets. Cron times are interpreted as UTC.
+[triggers]
+crons = ["17 3 * * *"]
