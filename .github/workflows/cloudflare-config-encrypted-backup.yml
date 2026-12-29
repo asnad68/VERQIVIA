@@ -117,13 +117,39 @@ jobs:
             echo "This is not a Resend dashboard export; check Resend domain status separately."
           } > backup-output/BACKUP-MANIFEST.txt
           rm -f "$TMP/config.json" "$TMP/config-restored.json"
-          echo "Encrypted Cloudflare configuration export verified."
+
+          # Fail closed if the encrypted payload or any required integrity metadata is missing.
+          test -s backup-output/VERQIVIA-Cloudflare-config.v2.enc || {
+            echo "::error::Encrypted Cloudflare configuration payload is missing; no artifact was uploaded."
+            exit 1
+          }
+          test -s backup-output/VERQIVIA-Cloudflare-config.v2.enc.sha256 || {
+            echo "::error::Cloudflare configuration checksum is missing; no artifact was uploaded."
+            exit 1
+          }
+          test -s backup-output/BACKUP-MANIFEST.txt || {
+            echo "::error::Cloudflare configuration manifest is missing; no artifact was uploaded."
+            exit 1
+          }
+          (
+            cd backup-output
+            sha256sum --check VERQIVIA-Cloudflare-config.v2.enc.sha256
+          )
+
+          if find backup-output -maxdepth 1 -type f \\( -name '*.json' -o -name '*.sql' \\) | grep -q .; then
+            echo "::error::Plaintext configuration or SQL must never be uploaded as an artifact."
+            exit 1
+          fi
+          echo "Encrypted Cloudflare configuration payload, checksum, manifest and plaintext exclusion verified."
           ls -lh backup-output/*
 
       - name: Upload encrypted configuration backup
         uses: actions/upload-artifact@v4
         with:
           name: VERQIVIA-Cloudflare-config-encrypted-backup
-          path: backup-output/*
+          path: |
+            backup-output/VERQIVIA-Cloudflare-config.v2.enc
+            backup-output/VERQIVIA-Cloudflare-config.v2.enc.sha256
+            backup-output/BACKUP-MANIFEST.txt
           if-no-files-found: error
           retention-days: 90
