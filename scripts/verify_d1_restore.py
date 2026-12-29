@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sqlite3
@@ -102,6 +103,16 @@ def verify_sql_dump(sql_path: Path) -> dict[str, Any]:
                     "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
                 ).fetchall()
             )
+
+            schema_objects = connection.execute(
+                "SELECT type, name FROM sqlite_master "
+                "WHERE name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' "
+                "ORDER BY type, name"
+            ).fetchall()
+            schema_signature = "\n".join(
+                f"{object_type}\t{object_name}" for object_type, object_name in schema_objects
+            )
+            schema_sha256 = hashlib.sha256(schema_signature.encode("utf-8")).hexdigest()
             missing = sorted(REQUIRED_TABLES - set(tables))
             if missing:
                 raise RestoreValidationError(
@@ -158,6 +169,8 @@ def verify_sql_dump(sql_path: Path) -> dict[str, Any]:
 
             return {
                 "integrity": "ok",
+                "schema_object_count": len(schema_objects),
+                "schema_sha256": schema_sha256,
                 "table_count": len(tables),
                 "identity_count": table_row_counts["verqivia_identities"],
                 "evidence_count": table_row_counts["verqivia_evidence"],

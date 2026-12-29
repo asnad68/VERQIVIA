@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  assertQuickCheckResult,
   assertSafeImport,
+  computeSchemaDigest,
   resolveCreationPlacement,
   stableJson,
 } from "../scripts/d1_restore_drill.mjs";
@@ -71,20 +71,22 @@ test("rejects per-table counts that do not sum to the expected total", () => {
   );
 });
 
-test("accepts Cloudflare D1 quick_check success result", () => {
-  assert.doesNotThrow(() => assertQuickCheckResult({
-    results: [{ quick_check: "ok" }],
-  }));
+test("creates a stable SHA-256 fingerprint for remote schema object names and types", () => {
+  const rows = [
+    { type: "index", name: "idx_evidence_created_at" },
+    { type: "table", name: "verqivia_evidence" },
+  ];
+  const digest = computeSchemaDigest(rows);
+  assert.equal(digest.schema_object_count, 2);
+  assert.match(digest.schema_sha256, /^[a-f0-9]{64}$/);
+  assert.deepEqual(computeSchemaDigest(rows), digest);
+  assert.notEqual(computeSchemaDigest([...rows].reverse()).schema_sha256, digest.schema_sha256);
 });
 
-test("rejects a failed or malformed Cloudflare D1 quick_check result", () => {
+test("rejects malformed remote schema metadata", () => {
   assert.throws(
-    () => assertQuickCheckResult({ results: [{ quick_check: "database disk image is malformed" }] }),
-    /did not pass PRAGMA quick_check/,
-  );
-  assert.throws(
-    () => assertQuickCheckResult({ results: [] }),
-    /did not pass PRAGMA quick_check/,
+    () => computeSchemaDigest([{ type: "table" }]),
+    /schema result is malformed/,
   );
 });
 

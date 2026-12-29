@@ -67,6 +67,19 @@ export function stableJson(value) {
   return JSON.stringify(value);
 }
 
+export function computeSchemaDigest(rows) {
+  if (!Array.isArray(rows) || rows.some((row) =>
+    !row || typeof row.type !== "string" || typeof row.name !== "string"
+  )) {
+    throw new Error("The remote D1 schema result is malformed.");
+  }
+  const signature = rows.map((row) => row.type + "\t" + row.name).join("\n");
+  return {
+    schema_object_count: rows.length,
+    schema_sha256: createHash("sha256").update(signature, "utf8").digest("hex"),
+  };
+}
+
 function parseArgs(argv) {
   const values = {};
   for (let index = 2; index < argv.length; index += 1) {
@@ -221,30 +234,33 @@ async function importSql(accountId, token, databaseId, sqlBytes) {
   return { status: state.status, etag, filename };
 }
 
-export function assertQuickCheckResult(result) {
-  const values = Array.isArray(result?.results)
-    ? result.results.flatMap((row) => Object.values(row))
-    : [];
-  if (values.length !== 1 || String(values[0]).toLowerCase() !== "ok") {
-    throw new Error("The temporary D1 did not pass PRAGMA quick_check.");
-  }
-}
-
-async function verifyRemoteDatabase(accountId, token, databaseId, expected, demoProof) {
-  // Cloudflare D1 explicitly supports quick_check; integrity_check is not a
-  // supported D1 PRAGMA and can fail with SQLITE_AUTH / API error 7500.
-  const quickCheck = await queryDatabase(accountId, token, databaseId, "PRAGMA quick_check");
-  assertQuickCheckResult(quickCheck);
-
-  const foreignKeys = await queryDatabase(accountId, token, databaseId, "PRAGMA foreign_key_check");
-  if (foreignKeys.results.length !== 0) {
-    throw new Error("The temporary D1 contains foreign-key violations.");
+async function verifyRemoteDatabase(accountId, token, databaseId, expected, demoProof, setStage) {
+  // The D1 REST query endpoint is used here. Validate the restored schema and
+  // records with SELECT statements; SQLite integrity_check and foreign_key_check
+  // are already run against the exact SQL locally before it is uploaded.
+  setStage("remote_schema_comparison");
+  const schemaResult = await queryDatabase(
+    accountId,
+    token,
+    databaseId,
+    "SELECT type, name FROM sqlite_schema " +
+      "WHERE name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' " +
+      "ORDER BY type, name",
+  );
+  const remoteSchema = computeSchemaDigest(schemaResult.results);
+  if (
+    remoteSchema.schema_object_count !== expected.schema_object_count ||
+    remoteSchema.schema_sha256 !== expected.schema_sha256
+  ) {
+    throw new Error("The temporary D1 schema does not match the locally validated backup.");
   }
 
   const tableNames = Object.keys(expected.table_row_counts).sort();
   if (!tableNames.length || tableNames.some((name) => !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name))) {
     throw new Error("The local restore report contains an unexpected table name.");
   }
+
+  setStage("remote_table_row_count_comparison");
   const countQueries = tableNames.map((name) =>
     "SELECT '" + name + "' AS table_name, COUNT(*) AS row_count FROM \"" + name + "\""
   );
@@ -262,6 +278,7 @@ async function verifyRemoteDatabase(accountId, token, databaseId, expected, demo
     }
   }
 
+  setStage("canonical_demo_identity_comparison");
   const identities = await queryDatabase(
     accountId, token, databaseId,
     "SELECT nothing_id FROM verqivia_identities WHERE nothing_id IN ('NTH-000001','NTH-000002') ORDER BY nothing_id",
@@ -271,6 +288,7 @@ async function verifyRemoteDatabase(accountId, token, databaseId, expected, demo
     throw new Error("The two canonical demonstration identities are not both present in the temporary D1.");
   }
 
+  setStage("canonical_demo_proof_comparison");
   const proofId = String(demoProof.envelope_id).replaceAll("'", "''");
   const proofResult = await queryDatabase(
     accountId, token, databaseId,
@@ -291,6 +309,7 @@ async function verifyRemoteDatabase(accountId, token, databaseId, expected, demo
     throw new Error("The restored synthetic proof does not match the canonical repository fixture.");
   }
 
+  setStage("research_identity_proof_isolation_check");
   const publicSourceProofs = await queryDatabase(
     accountId, token, databaseId,
     "SELECT COUNT(*) AS proof_count FROM verqivia_proofs WHERE nothing_id='NTH-000002'",
@@ -300,8 +319,9 @@ async function verifyRemoteDatabase(accountId, token, databaseId, expected, demo
   }
 
   return {
-    integrity_check: "ok",
-    foreign_key_violations: 0,
+    schema_object_count: remoteSchema.schema_object_count,
+    schema_sha256: remoteSchema.schema_sha256,
+    foreign_key_violations: "checked_locally_before_import",
     table_count: tableNames.length,
     total_row_count: Object.values(remoteCounts).reduce((sum, value) => sum + value, 0),
     identity_count: foundIdentities.length,
@@ -356,6 +376,7 @@ async function run() {
   let sqlBytes;
   let expected;
   let demoProof;
+  let currentStage = "preflight";
 
   try {
     if (token.length < 20) throw new Error("CLOUDFLARE_API_TOKEN is missing or invalid.");
@@ -377,6 +398,7 @@ async function run() {
       throw new Error("The generated recovery database name is invalid.");
     }
 
+    currentStage = "source_database_inventory";
     const { databases, total } = await listDatabases(accountId, token);
     if (total !== databases.length) {
       throw new Error("The D1 database list was incomplete; no recovery database was created.");
@@ -393,6 +415,7 @@ async function run() {
     }
     const sourceDatabase = sourceMatches[0];
 
+    currentStage = "source_primary_location_probe";
     const sourceProbe = await queryDatabase(accountId, token, sourceDatabase.uuid, "SELECT 1 AS source_probe");
     const placement = resolveCreationPlacement(sourceDatabase, sourceProbe.meta || {});
     report.placement = {
@@ -403,6 +426,7 @@ async function run() {
       read_replication: "disabled",
     };
 
+    currentStage = "temporary_database_creation";
     createAttempted = true;
     const created = await cloudflareRequest(accountId, token, "/accounts/" + accountId + "/d1/database", {
       method: "POST",
@@ -419,15 +443,20 @@ async function run() {
     recoveryDatabase = { uuid: createdResult.uuid, name: createdResult.name };
     report.temporary_database = { name: recoveryName, uuid_suffix: recoveryDatabase.uuid.slice(-8) };
 
+    currentStage = "temporary_database_import";
     const imported = await importSql(accountId, token, recoveryDatabase.uuid, sqlBytes);
     report.import = { status: imported.status, sql_bytes: sqlBytes.byteLength, etag: imported.etag };
-    report.validation = await verifyRemoteDatabase(accountId, token, recoveryDatabase.uuid, expected, demoProof);
+    report.validation = await verifyRemoteDatabase(
+      accountId, token, recoveryDatabase.uuid, expected, demoProof,
+      (stage) => { currentStage = stage; },
+    );
     if (report.validation.total_row_count !== expected.total_row_count) {
       throw new Error("The total restored row count differs from the locally validated backup.");
     }
     report.status = "passed";
   } catch (error) {
     report.status = "failed";
+    report.failed_stage = currentStage;
     report.error = safeError(error, [token]);
   } finally {
     if (createAttempted && !recoveryDatabase && recoveryName) {
@@ -443,6 +472,7 @@ async function run() {
     }
 
     if (recoveryDatabase) {
+      currentStage = "temporary_database_cleanup";
       try {
         await cleanupTemporaryDatabase(accountId, token, recoveryName, recoveryDatabase);
         report.cleanup = "deleted";
