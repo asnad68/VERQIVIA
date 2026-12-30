@@ -72,3 +72,40 @@ The configuration archive does not include these secret values by design. Recrea
 - [ ] The decryption passphrase is recoverable separately from the backup.
 - [ ] Provider account access and secret rotation procedures are documented without storing secret values in this repository.
 - [ ] A human operator has successfully followed the runbook on a separate environment.
+
+
+## Verified D1 backup artifact metadata (30 December 2026)
+
+The encrypted D1 backup used by the passing restore drill was produced by run [#52391760390](https://github.com/asnad68/VERQIVIA/actions/runs/52391760390).
+
+- GitHub artifact ID: `18089389907`
+- Artifact name: `VERQIVIA-D1-encrypted-backup`
+- GitHub artifact ZIP SHA-256: `a0b33f1ebea31b072263687e6fd3c0574973a6df1c4ccb54619cd829e01ebd3e`
+- Encrypted payload SHA-256 (from the artifact manifest): `b4227d855b59b97272e54c1c93b4bfe2fd9026aa869c8d026cb6146a75a517ea`
+- Restore report artifact ID: `18254362853`
+- Restore report ZIP SHA-256: `58872838ba983f5d26e3ef58959b06099595fb891136f60f97e58ebae8873421`
+- Restore drill: [run #52781391176](https://github.com/asnad68/VERQIVIA/actions/runs/52781391176), completed successfully; 19 tables, 32 rows and 39 schema objects matched; temporary database cleanup succeeded.
+- GitHub Actions artifact retention is 90 days. The source copy must be downloaded and stored separately before expiry.
+
+These digests identify the exact downloaded archives and payload. Recompute the checksum after each download; never use the manifest alone as proof that a future file is intact.
+
+## Cloudflare backup token: least-privilege permission matrix
+
+The configuration-export workflow calls the following read endpoints. The dedicated token should contain only:
+
+| Policy scope | Resource scope | Permission | Used for |
+|---|---|---|---|
+| Zone policy | Only zone `verqivia.ir` | `Zone Read` | Find and read the selected zone |
+| Zone policy | Only zone `verqivia.ir` | `DNS Read` | List DNS records |
+| Zone policy | Only zone `verqivia.ir` | `Workers Routes Read` | List routes attached to the zone |
+| Account policy | Only the Cloudflare account hosting the Worker | `Workers Scripts Read` | Read Worker script settings metadata |
+
+Do **not** add `DNS Write`, `Workers Routes Write`, `Workers Scripts Write`, `Zone Edit`, or broad account-wide write access for a backup job. Keep `CLOUDFLARE_BACKUP_API_TOKEN` separate from `CLOUDFLARE_API_TOKEN`, which is used by deployment and D1 operations. Cloudflare identifies DNS as a Zone permission and Workers Scripts Read as an Account permission; the exact scope categories are documented in its [permission reference](https://developers.cloudflare.com/fundamentals/api/reference/permissions/).
+
+**API maintenance caveat:** the current worker-settings export calls Cloudflare's legacy `GET /accounts/{account_id}/workers/scripts/{script_name}/settings` endpoint. Cloudflare currently labels that endpoint **Deprecated**. Treat Worker settings export as provisional until this read path is migrated to a supported API and tested. Do not silently remove that check or treat a backup that omits settings as complete.
+
+After configuring the token, update only the GitHub Actions secret `CLOUDFLARE_BACKUP_API_TOKEN`, run the [configuration backup workflow](https://github.com/asnad68/VERQIVIA/actions/workflows/cloudflare-config-encrypted-backup.yml), and confirm every endpoint passes before accepting its artifact.
+
+## Independent source and recovery archive
+
+The [source recovery workflow](https://github.com/asnad68/VERQIVIA/actions/workflows/source-recovery-backup.yml) creates a source snapshot and Git bundle. Its artifact is named `verqivia-complete-recovery-backup` and currently has 90-day GitHub retention. It does not contain live D1 records, Cloudflare DNS or provider secret values. Store it separately from both database and configuration archives. The workflow now triggers when source, tests, deployment workflows, schemas, docs or security files change.
