@@ -102,7 +102,12 @@ The configuration-export workflow calls the following read endpoints. The dedica
 
 Do **not** add `DNS Write`, `Workers Routes Write`, `Workers Scripts Write`, `Zone Edit`, or broad account-wide write access for a backup job. Keep `CLOUDFLARE_BACKUP_API_TOKEN` separate from `CLOUDFLARE_API_TOKEN`, which is used by deployment and D1 operations. Cloudflare identifies DNS as a Zone permission and Workers Scripts Read as an Account permission; the exact scope categories are documented in its [permission reference](https://developers.cloudflare.com/fundamentals/api/reference/permissions/).
 
-**API maintenance caveat:** the current worker-settings export calls Cloudflare's legacy `GET /accounts/{account_id}/workers/scripts/{script_name}/settings` endpoint. Cloudflare currently labels that endpoint **Deprecated**. Treat Worker settings export as provisional until this read path is migrated to a supported API and tested. Do not silently remove that check or treat a backup that omits settings as complete.
+The configuration workflow has been updated in PR #75 to use Cloudflare's current **Generally Available** Worker APIs rather than the deprecated script-settings endpoint:
+
+- `GET /accounts/{account_id}/workers/scripts/{script_name}/deployments` to capture the latest deployment actively serving traffic. Cloudflare states that the first deployment in the list is the active deployment ([API reference](https://developers.cloudflare.com/api/workers/deployments/methods/list/)).
+- `GET /accounts/{account_id}/workers/workers/{worker_id}/versions/{version_id}` for each version referenced by that active deployment ([API reference](https://developers.cloudflare.com/api/workers/versions/methods/get/)). The Worker name can be used as `worker_id`.
+
+The export keeps only a strict allow-list of operational metadata, binding names/types and resource identifiers. It does not keep `env`, `modules`, `text`, `json`, `key_base64`, `key_jwk`, JWTs or other value-bearing fields. The updated workflow's CI check rejects the old deprecated endpoint and checks for these exclusions. This is a code-level improvement; it is not yet a successful live Cloudflare export.
 
 After configuring the token, update only the GitHub Actions secret `CLOUDFLARE_BACKUP_API_TOKEN`, run the [configuration backup workflow](https://github.com/asnad68/VERQIVIA/actions/workflows/cloudflare-config-encrypted-backup.yml), and confirm every endpoint passes before accepting its artifact.
 
