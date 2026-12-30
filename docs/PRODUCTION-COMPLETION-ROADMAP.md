@@ -3,7 +3,7 @@
 **Last updated:** 30 December 2026  
 **Status:** Open — production gates are not yet closed  
 **Canonical tracker:** this document  
-**Related documents:** [Repository roadmap](ROADMAP.md), [Release readiness](RELEASE-READINESS.md)
+**Related documents:** [Repository roadmap](ROADMAP.md), [Release readiness](RELEASE-READINESS.md), [Recovery Runbook](RECOVERY-RUNBOOK.md), [Secret Inventory](SECRET-INVENTORY.md), [Security Readiness Report](SECURITY-READINESS-REPORT.md)
 
 This roadmap records the remaining work required to move VERQIVIA from a controlled technical pilot toward a dependable production service. It is deliberately evidence-driven: code existing in the repository, a successful CI run, or a successful static-site deployment does **not** by itself close an operational, legal, security, or production gate.
 
@@ -32,6 +32,7 @@ A workstream may be marked **DONE — VERIFIED** only when its acceptance criter
 | P-07 | Custom domain `verqivia.ir` | **NOT VERIFIED** | GitHub Pages custom-domain setting and DNS records checked, certificate issued, HTTPS enforced, canonical/redirect behavior verified from outside the deployment environment |
 | P-08 | Voluntary real-organization pilot | **NOT RUN** | Written participant consent and scope, privacy/security gates met, human authority review, documented test results, participant feedback and approved case study wording |
 | P-09 | Full primary-signature migration to post-quantum cryptography | **INCOMPLETE** — experimental ML-DSA profile is not the production path | Versioned and interoperable production proof suite using standardized ML-DSA, migration/compatibility plan, key lifecycle controls, end-to-end tests, independent review and accurately qualified public claims |
+| P-10 | Repository governance and vulnerability response | **INCOMPLETE — branch ruleset not found; branch-protection API read unavailable; private vulnerability reporting and secret-scanning settings not verified** | Enforce PR/status checks on main, block force pushes/deletion, enable private vulnerability reporting and available secret scanning protections, name response owner |
 
 ## Workstream details and acceptance criteria
 
@@ -60,6 +61,16 @@ A workstream may be marked **DONE — VERIFIED** only when its acceptance criter
 5. Encrypt configuration archives, control access, define retention, and test recovery into a non-production environment.
 
 **Gate closes when:** a new end-to-end run produces a verified archive with no unresolved 403, and a documented recovery drill successfully reconstructs the non-secret configuration in a separate environment.
+
+### P-10 — Repository governance and vulnerability response
+
+The full test workflow passed on the 30 December 2026 main merge commit ([run #52786843490](https://github.com/asnad68/VERQIVIA/actions/runs/52786843490)); CodeQL also passed ([run #52786843548](https://github.com/asnad68/VERQIVIA/actions/runs/52786843548)). Dependabot is configured for weekly GitHub Actions, Python, npm and Docker dependency updates. These are automated controls, not an independent security audit.
+
+The repository Rulesets endpoint returned an empty list. The connected integration could not read legacy branch-protection settings (HTTP 403); the last owner-side check recorded in `.github/BRANCH-PROTECTION-SETUP.md` states that `main` was unprotected. Therefore this review does not claim that protection is active. The owner must configure and verify the main-branch rule through GitHub repository Settings. Do not require an approval count that a solo maintainer cannot satisfy.
+
+Private vulnerability reporting, secret scanning and push protection were not verified. Confirm their state in GitHub Security settings and enable available controls. Sensitive vulnerability details must not be posted in public issues.
+
+**Gate closes when:** the owner confirms the active main-branch rule and security settings, tests the private reporting route, and documents an incident/remediation owner.
 
 ### P-03 — Legal controller, privacy, retention and deletion
 
