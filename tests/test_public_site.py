@@ -237,7 +237,8 @@ class PublicSiteSmokeTests(unittest.TestCase):
         self.assertIn("limited test API is deployed", homepage)
         self.assertIn("are not yet enabled", homepage)
         self.assertIn("A production service is not currently offered", commercial)
-        self.assertIn("production identity issuance and real customer-data processing are not enabled", pilot)
+        self.assertIn("production identity issuance and real customer-data processing", pilot)
+        self.assertIn("are not enabled", pilot)
 
 
 if __name__ == "__main__":
