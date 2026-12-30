@@ -261,13 +261,20 @@ async function verifyRemoteDatabase(accountId, token, databaseId, expected, demo
   }
 
   setStage("remote_table_row_count_comparison");
-  const countQueries = tableNames.map((name) =>
-    "SELECT '" + name + "' AS table_name, COUNT(*) AS row_count FROM \"" + name + "\""
-  );
-  const countResult = await queryDatabase(accountId, token, databaseId, countQueries.join(" UNION ALL "));
+  // Query each table separately to avoid compound-SELECT edge cases in the D1
+  // HTTP query API and make a failed count attributable to a single table.
   const remoteCounts = {};
-  for (const row of countResult.results) {
-    remoteCounts[String(row.table_name)] = Number(row.row_count);
+  for (const tableName of tableNames) {
+    const countResult = await queryDatabase(
+      accountId,
+      token,
+      databaseId,
+      "SELECT COUNT(*) AS row_count FROM \"" + tableName + "\"",
+    );
+    if (countResult.results.length !== 1) {
+      throw new Error("The temporary D1 returned an invalid row-count result for table " + tableName + ".");
+    }
+    remoteCounts[tableName] = Number(countResult.results[0].row_count);
   }
   if (Object.keys(remoteCounts).length !== tableNames.length) {
     throw new Error("The temporary D1 returned an incomplete table-count comparison.");
