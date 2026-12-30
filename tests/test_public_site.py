@@ -33,7 +33,7 @@ class PublicSiteSmokeTests(unittest.TestCase):
 
     def test_sitemap_excludes_private_portal(self) -> None:
         sitemap = self.read("sitemap.xml")
-        self.assertNotIn("https://asnad68.github.io/VERQIVIA/portal.html", sitemap)
+        self.assertNotIn("https://verqivia.ir/portal.html", sitemap)
 
     def test_portal_js_contains_no_external_network_call(self) -> None:
         script = self.read("portal.js")
@@ -67,7 +67,7 @@ class PublicSiteSmokeTests(unittest.TestCase):
     def test_sitemap_includes_support(self) -> None:
         sitemap = self.read("sitemap.xml")
         self.assertIn(
-            "https://asnad68.github.io/VERQIVIA/support.html",
+            "https://verqivia.ir/support.html",
             sitemap,
         )
 
@@ -95,7 +95,7 @@ class PublicSiteSmokeTests(unittest.TestCase):
         self.assertIn('addNavLink("./status.html", "Status")', script)
 
     def test_status_is_in_sitemap(self) -> None:
-        self.assertIn("https://asnad68.github.io/VERQIVIA/status.html", self.read("sitemap.xml"))
+        self.assertIn("https://verqivia.ir/status.html", self.read("sitemap.xml"))
 
 
     def test_all_public_pages_have_static_keyboard_skip_navigation(self) -> None:
@@ -138,7 +138,7 @@ class PublicSiteSmokeTests(unittest.TestCase):
                 if noindex:
                     self.assertNotIn('rel="canonical"', page)
                 else:
-                    self.assertIn('rel="canonical" href="https://asnad68.github.io/VERQIVIA/', page)
+                    self.assertIn('rel="canonical" href="https://verqivia.ir/', page)
         for name in ("404.html", "offline.html", "company-review.html", "portal.html"):
             self.assertIn('name="robots" content="noindex, nofollow"', self.read(name))
 
@@ -162,7 +162,7 @@ class PublicSiteSmokeTests(unittest.TestCase):
         sitemap = self.read("sitemap.xml")
         self.assertNotIn("/portal.html", sitemap)
         self.assertNotIn("/company-review.html", sitemap)
-        self.assertIn("https://asnad68.github.io/VERQIVIA/verify.html</loc>", sitemap)
+        self.assertIn("https://verqivia.ir/verify.html</loc>", sitemap)
 
     def test_all_public_html_pages_have_complete_document_shell(self) -> None:
         html_files = sorted(SITE.glob("*.html"))
@@ -234,10 +234,11 @@ class PublicSiteSmokeTests(unittest.TestCase):
         commercial = self.read("commercial.html")
         pilot = self.read("pilot.html")
         self.assertIn("synthetic demo data", homepage)
-        self.assertIn("live API", homepage)
+        self.assertIn("limited test API is deployed", homepage)
         self.assertIn("are not yet enabled", homepage)
         self.assertIn("A production service is not currently offered", commercial)
-        self.assertIn("production identity issuance are not", pilot)
+        self.assertIn("production identity issuance and real customer-data processing", pilot)
+        self.assertIn("are not enabled", pilot)
 
 
 if __name__ == "__main__":

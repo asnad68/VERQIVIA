@@ -1,6 +1,6 @@
 User-agent: *
 Disallow:
-Disallow: /VERQIVIA/portal.html
-Disallow: /VERQIVIA/company-review.html
+Disallow: /portal.html
+Disallow: /company-review.html
 
-Sitemap: /VERQIVIA/sitemap.xml
+Sitemap: https://verqivia.ir/sitemap.xml
