@@ -109,3 +109,10 @@ After configuring the token, update only the GitHub Actions secret `CLOUDFLARE_B
 ## Independent source and recovery archive
 
 The [source recovery workflow](https://github.com/asnad68/VERQIVIA/actions/workflows/source-recovery-backup.yml) creates a source snapshot and Git bundle. Its artifact is named `verqivia-complete-recovery-backup` and currently has 90-day GitHub retention. It does not contain live D1 records, Cloudflare DNS or provider secret values. Store it separately from both database and configuration archives. The workflow now triggers when source, tests, deployment workflows, schemas, docs or security files change.
+
+
+## Security and operator records
+
+- Maintain the non-secret credential-name register in [Secret Inventory](SECRET-INVENTORY.md). Do not add any credential values to it.
+- Track the remaining security and enterprise-readiness blockers in [Security Readiness Report](SECURITY-READINESS-REPORT.md) and [Production Completion Roadmap](PRODUCTION-COMPLETION-ROADMAP.md).
+- Repository-level protection settings and private vulnerability reporting require owner-side verification in GitHub Settings. The existence of setup documentation is not proof that those settings are active.
