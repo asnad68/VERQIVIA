@@ -3,7 +3,7 @@
 **Last updated:** 30 December 2026  
 **Status:** Open — production gates are not yet closed  
 **Canonical tracker:** this document  
-**Related documents:** [Repository roadmap](ROADMAP.md), [Release readiness](RELEASE-READINESS.md)
+**Related documents:** [Repository roadmap](ROADMAP.md), [Release readiness](RELEASE-READINESS.md), [Recovery Runbook](RECOVERY-RUNBOOK.md), [Secret Inventory](SECRET-INVENTORY.md), [Security Readiness Report](SECURITY-READINESS-REPORT.md)
 
 This roadmap records the remaining work required to move VERQIVIA from a controlled technical pilot toward a dependable production service. It is deliberately evidence-driven: code existing in the repository, a successful CI run, or a successful static-site deployment does **not** by itself close an operational, legal, security, or production gate.
 
@@ -32,6 +32,7 @@ A workstream may be marked **DONE — VERIFIED** only when its acceptance criter
 | P-07 | Custom domain `verqivia.ir` | **NOT VERIFIED** | GitHub Pages custom-domain setting and DNS records checked, certificate issued, HTTPS enforced, canonical/redirect behavior verified from outside the deployment environment |
 | P-08 | Voluntary real-organization pilot | **NOT RUN** | Written participant consent and scope, privacy/security gates met, human authority review, documented test results, participant feedback and approved case study wording |
 | P-09 | Full primary-signature migration to post-quantum cryptography | **INCOMPLETE** — experimental ML-DSA profile is not the production path | Versioned and interoperable production proof suite using standardized ML-DSA, migration/compatibility plan, key lifecycle controls, end-to-end tests, independent review and accurately qualified public claims |
+| P-10 | Repository governance and vulnerability response | **INCOMPLETE — branch ruleset not found; branch-protection API read unavailable; private vulnerability reporting and secret-scanning settings not verified** | Enforce PR/status checks on main, block force pushes/deletion, enable private vulnerability reporting and available secret scanning protections, name response owner |
 
 ## Workstream details and acceptance criteria
 
@@ -50,7 +51,7 @@ A workstream may be marked **DONE — VERIFIED** only when its acceptance criter
 
 ### P-02 — Cloudflare configuration backup
 
-**Current blocker is now localized:** run [#51653507134](https://github.com/asnad68/VERQIVIA/actions/runs/51653507134) returned HTTP 403 at the DNS-records request (`GET /zones/{zone_id}/dns_records`). The preceding zone-list and zone-details requests succeeded. Cloudflare's [official List DNS Records documentation](https://developers.cloudflare.com/api/dns/records/methods/list/) lists `DNS Read` and `DNS Write` as accepted permissions; the least-privilege choice is `DNS Read` at Zone scope for `verqivia.ir`, not `DNS Write`. The workflow uses the separate `CLOUDFLARE_BACKUP_API_TOKEN` secret; do not change the deployment token to solve this backup issue. The later Worker-settings and Worker-routes requests have not run yet, so their permissions are not yet proven. Cloudflare lists `Workers Scripts Read` under Account permissions and `Workers Routes Read` under Zone permissions in its [permission reference](https://developers.cloudflare.com/fundamentals/api/reference/permissions/). Add only the documented read scopes needed for the exact endpoints, then rerun the workflow and inspect the next result. No successful configuration artifact is yet evidenced.
+**Current blocker is localized:** run [#51653507134](https://github.com/asnad68/VERQIVIA/actions/runs/51653507134) returned HTTP 403 at `GET /zones/{zone_id}/dns_records`; the zone lookup and details requests succeeded. The dedicated backup token needs `Zone Read`, `DNS Read`, and `Workers Routes Read` limited to zone `verqivia.ir`, plus `Workers Scripts Read` limited to the Cloudflare account hosting `verqivia-company-review`. Cloudflare separates DNS/route permissions (Zone) from Worker script permissions (Account) in its [permission reference](https://developers.cloudflare.com/fundamentals/api/reference/permissions/). Do not grant write access or alter the deployment token. PR #75 replaces the deprecated Worker settings call with the current GA [deployment-list](https://developers.cloudflare.com/api/workers/deployments/methods/list/) and [Worker-version](https://developers.cloudflare.com/api/workers/versions/methods/get/) read APIs, with a strict metadata allow-list; live permission and response validation remain pending. No successful configuration artifact is yet evidenced.
 
 **Remaining work:**
 1. Identify each configuration surface that must be recoverable: Worker source/deployment metadata, bindings, D1 database identifiers and migration state, routes, Pages/custom-domain settings, environment-variable names, and relevant DNS records.
@@ -60,6 +61,16 @@ A workstream may be marked **DONE — VERIFIED** only when its acceptance criter
 5. Encrypt configuration archives, control access, define retention, and test recovery into a non-production environment.
 
 **Gate closes when:** a new end-to-end run produces a verified archive with no unresolved 403, and a documented recovery drill successfully reconstructs the non-secret configuration in a separate environment.
+
+### P-10 — Repository governance and vulnerability response
+
+The full test workflow passed on the 30 December 2026 main merge commit ([run #52786843490](https://github.com/asnad68/VERQIVIA/actions/runs/52786843490)); CodeQL also passed ([run #52786843548](https://github.com/asnad68/VERQIVIA/actions/runs/52786843548)). Dependabot is configured for weekly GitHub Actions, Python, npm and Docker dependency updates. These are automated controls, not an independent security audit.
+
+The repository Rulesets endpoint returned an empty list. The connected integration could not read legacy branch-protection settings (HTTP 403); the last owner-side check recorded in `.github/BRANCH-PROTECTION-SETUP.md` states that `main` was unprotected. Therefore this review does not claim that protection is active. The owner must configure and verify the main-branch rule through GitHub repository Settings. Do not require an approval count that a solo maintainer cannot satisfy.
+
+Private vulnerability reporting, secret scanning and push protection were not verified. Confirm their state in GitHub Security settings and enable available controls. Sensitive vulnerability details must not be posted in public issues.
+
+**Gate closes when:** the owner confirms the active main-branch rule and security settings, tests the private reporting route, and documents an incident/remediation owner.
 
 ### P-03 — Legal controller, privacy, retention and deletion
 
