@@ -1,6 +1,6 @@
 # VERQIVIA — Production Completion Roadmap
 
-**Last updated:** 29 December 2026  
+**Last updated:** 30 December 2026  
 **Status:** Open — production gates are not yet closed  
 **Canonical tracker:** this document  
 **Related documents:** [Repository roadmap](ROADMAP.md), [Release readiness](RELEASE-READINESS.md)
@@ -23,7 +23,7 @@ A workstream may be marked **DONE — VERIFIED** only when its acceptance criter
 
 | ID | Workstream | Current status | Exit evidence |
 |---|---|---|---|
-| P-01 | Live D1 backup and separate-database restore | **INCOMPLETE — live export and encrypted artifact verified; isolated import completed, but the prior remote-validation stage failed with Cloudflare error 7500. PR #68 now replaces remote PRAGMA checks with read-only SELECT comparisons; a fresh passing restore drill is still required.** | Successful re-run against a separate D1, schema/data reconciliation, confirmed cleanup, and documented RPO/RTO plus repeatable runbook |
+| P-01 | Live D1 backup and separate-database restore | **RESTORE DRILL PASSED — run #52781391176 succeeded after PR #73.** The encrypted artifact checksum, authenticated decryption, local SQLite integrity/foreign-key checks, isolated import, schema fingerprint, 19 tables/32 rows/39 schema objects, canonical synthetic identities/proof, and temporary database deletion were verified. Long-term off-platform artifact retention and repeatable operational RPO/RTO evidence remain open. | Preserve encrypted backup outside GitHub retention, repeat on a later backup, document key custody/retention, and measure actual RPO/RTO |
 | P-02 | Cloudflare configuration backup and recovery | **BLOCKED / UNVERIFIED** — the recorded run returns HTTP 403 specifically on the DNS-records endpoint; the likely missing permission is Zone-scoped `DNS Read`. Zone listing/details succeeded, but Worker-settings/routes scopes remain untested. | Least-privilege read access validated against each endpoint, successful encrypted configuration archive, secret re-provisioning inventory, and recovery drill |
 | P-03 | Data-controller identity, privacy and retention/deletion policy | **INCOMPLETE — external/legal decisions required** | Named responsible legal entity/controller, privacy contact, data map, lawful-basis assessment, processor/subprocessor and location inventory, retention schedule, tested deletion and backup-expiry procedure |
 | P-04 | Independent security assessment and penetration test | **NOT STARTED** | Independent scoped assessment, findings register, remediation evidence, retest and signed closure report |
@@ -37,16 +37,16 @@ A workstream may be marked **DONE — VERIFIED** only when its acceptance criter
 
 ### P-01 — Real D1 backup and restore to a separate D1 database
 
-**Verified evidence as of 29 December 2026:** live D1 backup run [#52391760390](https://github.com/asnad68/VERQIVIA/actions/runs/52391760390) completed successfully, uploaded the encrypted V2 payload plus checksum and manifest, and passed authenticated decryption and local SQLite validation. The separate-D1 restore drill then completed the import into a temporary D1 but failed during remote verification with Cloudflare HTTP 400 / error code 7500; its report confirmed that the temporary database was deleted. The production database was not targeted for import or deletion. PR [#68](https://github.com/asnad68/VERQIVIA/pull/68) is now merged; it replaces remote PRAGMA checks with read-only SELECT-based schema and record comparisons and records the failing stage. This fix is not considered proven until the restore drill is re-run successfully.
+**Verified evidence as of 30 December 2026:** the D1 backup artifact was checksum-verified, authenticated decryption and local SQLite integrity/foreign-key checks passed, and the isolated restore drill [#52781391176](https://github.com/asnad68/VERQIVIA/actions/runs/52781391176) completed successfully after PR [#73](https://github.com/asnad68/VERQIVIA/pull/73) was merged. The temporary D1 restore matched the schema fingerprint, 19 tables, 32 rows and 39 schema objects; canonical synthetic identity/proof checks passed and the temporary database was deleted. The production D1 was not used as the restore destination. See [Recovery Runbook](RECOVERY-RUNBOOK.md).
 
 **Remaining work:**
-1. Re-run the isolated restore drill against successful backup run `52391760390` after the PR #68 fix; do not restore into production.
-2. Confirm remote schema fingerprint, per-table and total row counts, both synthetic identities, the canonical proof record, and proof isolation for the research identity all match the local validation.
-3. Confirm the exact temporary D1 created by the run is deleted and the report artifact shows `status: passed` and `cleanup: deleted`.
-4. Record the backup timestamp, checksum, encryption-format version and actual restore duration. Do not declare RPO/RTO measured until they have been explicitly measured.
-5. Document key custody, rotation, retention, expiry, and the authorized recovery operator; then repeat the drill to establish repeatability.
+1. Download a current successful encrypted D1 backup and store it outside GitHub Actions artifact retention; artifacts currently expire after 90 days.
+2. Keep the decryption passphrase recoverable separately from the encrypted artifact; do not store secret values in the repository or backup manifest.
+3. Repeat the restore drill against a later backup to establish repeatability.
+4. Record actual backup/restore timestamps and durations before setting realistic recovery-point and recovery-time objectives (RPO/RTO).
+5. Document the authorized recovery operator, retention, rotation and recovery-access procedure.
 
-**Gate closes when:** a dated report links the encrypted backup artifact metadata (not its secret), the separate-D1 restore result, reconciliation checks, and an operator-readable runbook. Local tests alone do not close this gate.
+**Gate closes when:** an operator can retrieve an independently stored encrypted backup, recover the passphrase through a separate secure channel, pass the isolated restore drill, and follow the runbook. The D1 technical restore test is passed; long-term retention and operational recovery readiness remain open.
 
 ### P-02 — Cloudflare configuration backup
 
