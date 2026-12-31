@@ -6,13 +6,15 @@ VERQIVIA is an experimental research project. It is not currently a production i
 
 ## Reporting
 
-Please do not publish sensitive vulnerability details in a public issue.
+Do not publish sensitive vulnerability details in public issues or discussions.
 
-For a future production deployment, the project should establish a private vulnerability-reporting channel and a documented security response process.
+GitHub private vulnerability reporting is enabled for this repository (owner-verified on 1 January 2027). To submit a report, open the repository's Security tab and use the private vulnerability reporting option. Include the affected component/version, impact, reproduction evidence and a safe contact method. Do not include live credentials or confidential user data in a public report.
+
+The repository owner currently coordinates response. No public response-time commitment or managed security-response SLA is offered. Reports may require triage, reproduction, remediation and coordinated disclosure before details are published.
 
 ## Private vulnerability reporting
 
-Do not publish exploitable details, credentials, personal data or proof-of-concept payloads in public issues or discussions. The repository owner should enable GitHub private vulnerability reporting (or establish an equivalent private channel) and verify that it works before inviting sensitive reports. As of the 30 December 2026 readiness review, activation was not verified. Until a private channel is confirmed, do not submit sensitive details through public GitHub surfaces.
+Private reporting is a safer initial channel, not a guarantee that a submitted report is valid or that a fix is immediately available. Avoid sending exploitable details through public issues, discussions, email threads or chat. If a credential is exposed, revoke or rotate it through the provider and verify that the old credential no longer works; deleting a file alone is not enough.
 
 ## Security principles
 
