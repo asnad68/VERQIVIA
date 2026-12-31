@@ -16,6 +16,7 @@ Scope: repository controls, CI and recovery workflows. This is not an independen
 | Secret scanning and push protection | Enabled; no unresolved secret alerts reported | Owner saw “No secrets found” on the repository secret-scanning page; Push protection was On. This does not prove that every historical or unrecognized secret has been found. |
 | Dependency scanning | Enabled | Dependency graph, Dependabot alerts, Dependabot security updates and Malware alerts were shown as On. Weekly updates are configured for GitHub Actions, Python, npm and Docker. |
 | Code scanning | Enabled | CodeQL Advanced setup is enabled and recent JavaScript/TypeScript and Python scans passed. This is not a substitute for penetration testing. |
+| Isolated Cloudflare reconstruction | Prepared, not run | Manual workflow `cloudflare-reconstruction-drill.yml` is designed to validate a selected encrypted backup and create/delete a temporary workers.dev Worker + D1 with synthetic secrets. No resources were created by adding the workflow. The actual run and cleanup report are still required; it is not a production DNS/zone restore. |
 | Monitoring and incident response | Partially implemented | A six-hour health workflow checks readiness and a synthetic profile. A manual synthetic-failure mode has been added to exercise the issue creation/recovery-close path without calling the production Worker; this is not complete until an operator runs it and records both run URLs. |
 | Privacy and retention | Open | A technical data-map/retention register is drafted. Controller identity, lawful basis, provider/subprocessor locations, approved periods and tested deletion remain legal/owner decisions. |
 | Independent security assessment | Not started | No independent penetration-test report, remediation register and retest evidence are available. |
@@ -30,10 +31,12 @@ A clean secret-scanning screen, passing CI, CodeQL, dependency alerts, or an enc
 ## Required next steps
 
 1. Confirm the Dependabot alert list after the 2.9.2 upgrade and do not dismiss alerts manually merely to clear the dashboard.
+2. Run the isolated Cloudflare reconstruction workflow from protected `main`, verify the temporary Worker and D1 are deleted, and keep the sanitized report. This validates only Worker/D1 recovery inputs and runtime binding, not DNS/zone reconstruction.
 2. Plan a real remote reconstruction only in an isolated non-production environment with synthetic secrets and approved scope; the successful input-validation run did not create or alter Cloudflare resources.
 3. Store encrypted D1, source and Cloudflare artifacts outside GitHub retention; keep the passphrase separate.
 4. Run the opt-in synthetic monitoring failure mode, then verify a later successful health run closes the synthetic incident.
-5. Obtain an independent scoped security assessment and retest material findings.
+5. Run the synthetic monitoring failure/recovery drill and record both run URLs plus the closed synthetic issue.
+6. Obtain an independent scoped security assessment and retest material findings.
 6. Approve the data controller, privacy notice, provider inventory, retention/deletion process and incident escalation owner before accepting confidential organization data.
 7. Keep demos synthetic until the relevant gates are closed.
 
