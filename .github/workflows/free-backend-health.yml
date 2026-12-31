@@ -74,7 +74,7 @@ jobs:
             title="VERQIVIA automated service health alert"
             body="The scheduled or manually requested VERQIVIA Worker health check failed. Run: $RUN_URL. Commit: $GITHUB_SHA. This automated issue contains no secrets. Check Worker readiness, the synthetic profile route and current GitHub Actions logs."
           fi
-          existing="$(gh issue list --state open --limit 100 --json number,title --jq --arg title "$title" '.[] | select(.title == $title) | .number' | head -n 1)"
+          existing="$(gh issue list --state open --limit 100 --json number,title | jq -r --arg title "$title" '.[] | select(.title == $title) | .number' | head -n 1)"
           if [ -n "$existing" ]; then
             gh issue comment "$existing" --body "$body"
           else
@@ -99,7 +99,7 @@ jobs:
         run: |
           set -euo pipefail
           for title in "VERQIVIA automated service health alert" "VERQIVIA monitoring recovery drill (synthetic)"; do
-            existing="$(gh issue list --state open --limit 100 --json number,title --jq --arg title "$title" '.[] | select(.title == $title) | .number' | head -n 1)"
+            existing="$(gh issue list --state open --limit 100 --json number,title | jq -r --arg title "$title" '.[] | select(.title == $title) | .number' | head -n 1)"
             if [ -n "$existing" ]; then
               gh issue comment "$existing" --body "The automated VERQIVIA health check passed again. Recovery check: $RUN_URL"
               gh issue close "$existing" --reason completed
