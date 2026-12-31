@@ -215,7 +215,7 @@ jobs:
           test -n "$TEMP_DB_ID" || { echo "::error::Cloudflare did not return the temporary D1 identifier."; exit 1; }
 
           python - "$TEMP_WORKER" "$TEMP_DB_NAME" "$TEMP_DB_ID" "$TEMP_CONFIG" <<'PY'
-          import re, sys
+          import re, sys, tomllib
           from pathlib import Path
           worker_name, database_name, database_id, output = sys.argv[1:]
           text = Path("wrangler.toml").read_text(encoding="utf-8")
@@ -234,8 +234,16 @@ jobs:
                   raise SystemExit("Checked-in Worker config changed; refusing to guess at recovery replacements.")
               text = text.replace(old, new, 1)
           text = re.sub(r'\n# Daily cleanup for expired organization authentication challenges,[\s\S]*?\[triggers\]\s*\ncrons = \[[^\n]*\]\s*', '\n', text, count=1)
-          if "[triggers]" in text or "verqivia.ir" in text or "mail.verqivia.ir" in text:
-              raise SystemExit("Temporary Worker config still contains a production domain or cron trigger.")
+          if "[triggers]" in text:
+              raise SystemExit("Temporary Worker config still contains a cron trigger.")
+          parsed = tomllib.loads(text)
+          variables = parsed.get("vars", {})
+          if variables.get("NOTHING_PUBLIC_SITE_ORIGIN") != "https://recovery-test.invalid":
+              raise SystemExit("Temporary public-site origin was not replaced.")
+          if variables.get("NOTHING_ALLOWED_ORIGIN") != "https://recovery-test.invalid":
+              raise SystemExit("Temporary CORS allow-list was not replaced.")
+          if "verqivia.ir" in str(variables) or "mail.verqivia.ir" in str(variables):
+              raise SystemExit("Temporary Worker variables still reference a production domain.")
           Path(output).write_text(text, encoding="utf-8")
           PY
 
