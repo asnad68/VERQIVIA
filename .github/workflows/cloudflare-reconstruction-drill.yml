@@ -194,9 +194,14 @@ jobs:
             else
               DB_DELETE_STATUS="not_created"
             fi
+            if [[ "$CLEANUP_FAILED" -ne 0 ]]; then
+              EFFECTIVE_STATUS="failed_cleanup"
+            else
+              EFFECTIVE_STATUS="$RESULT_STATUS"
+            fi
             if [[ -f "$REPORT" ]]; then
               jq --arg worker_cleanup "$WORKER_DELETE_STATUS" --arg database_cleanup "$DB_DELETE_STATUS" \
-                --arg cleanup_status "$([[ "$CLEANUP_FAILED" -eq 0 ]] && echo passed || echo failed)" --arg status "$RESULT_STATUS" \
+                --arg cleanup_status "$([[ "$CLEANUP_FAILED" -eq 0 ]] && echo passed || echo failed)" --arg status "$EFFECTIVE_STATUS" \
                 '.status=$status | .worker_cleanup_status=$worker_cleanup | .database_cleanup_status=$database_cleanup | .cleanup_status=$cleanup_status' \
                 "$REPORT" > "$REPORT.tmp" && mv "$REPORT.tmp" "$REPORT"
             fi
