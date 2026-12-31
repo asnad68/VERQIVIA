@@ -25,6 +25,8 @@ The profile explicitly declares \`VERQIVIA-PQ-PROOF-EXPERIMENTAL\`, version \`0.
 
 The profile uses a fixed cryptographic context string for domain separation. Verification rejects unknown profile versions, unsupported algorithms, wrong contexts, malformed key/signature encodings, mismatched key type, unknown/revoked/retired keys, and invalid key time windows. It never silently falls back to Ed25519.
 
+When the caller supplies `at_time`, that exact timezone-aware timestamp is used for validity checks. When omitted, the verifier uses the current UTC time; a future-dated proof therefore fails closed by default. Historic verification must pass an explicit observation time and should only be used when the caller can justify that time.
+
 The ML-DSA-65 profile uses a 1,952-byte raw public key and 3,309-byte signature. Base64url without padding represents these as 2,603 and 4,412 characters respectively. That is significantly larger than the existing Ed25519 public key and signature (32 and 64 bytes), so response-size limits, browser performance and UX must be measured before integration.
 
 ## Run the focused tests

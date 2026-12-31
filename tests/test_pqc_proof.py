@@ -204,6 +204,25 @@ class ExperimentalMLDSA65ProofTests(unittest.TestCase):
         self.assertFalse(result["valid"])
         self.assertIn("expired at the requested verification time", result["reason"])
 
+    def test_future_created_proof_fails_when_observation_time_is_omitted(self):
+        future_envelope = create_mldsa65_envelope(
+            self.identity,
+            envelope_id="PQC-000004",
+            resource_type="identity",
+            resource_id="NTH-000001",
+            issuer_id="VERQIVIA-PQC-TEST-ISSUER",
+            key_id="test-mldsa65-key",
+            private_seed_b64url=self.private_seed,
+            created_at="2099-12-04T00:00:00Z",
+        )
+        result = verify_mldsa65_envelope(
+            future_envelope,
+            self.identity,
+            self.registry,
+        )
+        self.assertFalse(result["valid"])
+        self.assertIn("created after", result["reason"])
+
     def test_empty_or_reversed_key_window_is_rejected(self):
         registry = copy.deepcopy(self.registry)
         registry["issuers"][0]["keys"][0]["valid_from"] = "2026-12-04T00:02:00Z"
