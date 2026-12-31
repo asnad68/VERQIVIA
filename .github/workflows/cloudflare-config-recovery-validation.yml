@@ -1,0 +1,121 @@
+name: Validate encrypted VERQIVIA Cloudflare recovery artifact
+
+on:
+  workflow_run:
+    workflows:
+      - Build encrypted VERQIVIA Cloudflare configuration backup
+    types:
+      - completed
+    branches:
+      - main
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: verqivia-cloudflare-recovery-validation
+  cancel-in-progress: false
+
+jobs:
+  validate-recovery-input:
+    if: \${{ github.event.workflow_run.conclusion == 'success' }}
+    name: Verify encrypted artifact and recovery metadata (no Cloudflare writes)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE: \${{ secrets.VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE }}
+      SOURCE_BACKUP_RUN_ID: \${{ github.event.workflow_run.id }}
+    steps:
+      - name: Check out trusted main-branch recovery validator
+        uses: actions/checkout@v7
+        with:
+          ref: main
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install pinned authenticated-encryption dependency
+        run: python -m pip install --disable-pip-version-check cryptography==50.0.2
+
+      - name: Validate backup run ID and passphrase availability without displaying secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_BACKUP_RUN_ID" =~ ^[0-9]{1,20}$ ]] || { echo "::error::Source backup run ID is missing or invalid."; exit 1; }
+          test -n "$VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE" || { echo "::error::The backup decryption secret is missing."; exit 1; }
+          test "\${#VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE}" -ge 32 || { echo "::error::The backup passphrase is too short."; exit 1; }
+          echo "Source run and decryption secret availability validated; secret value was not printed."
+
+      - name: Download only the encrypted artifact from the successful backup run
+        uses: actions/download-artifact@v4
+        with:
+          name: VERQIVIA-Cloudflare-config-encrypted-backup
+          repository: \${{ github.repository }}
+          run-id: \${{ github.event.workflow_run.id }}
+          github-token: \${{ github.token }}
+          path: cloudflare-backup-input
+
+      - name: Verify checksum and manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s cloudflare-backup-input/VERQIVIA-Cloudflare-config.v2.enc
+          test -s cloudflare-backup-input/VERQIVIA-Cloudflare-config.v2.enc.sha256
+          test -s cloudflare-backup-input/BACKUP-MANIFEST.txt
+          (
+            cd cloudflare-backup-input
+            sha256sum --check VERQIVIA-Cloudflare-config.v2.enc.sha256
+            grep -q 'Zone: verqivia.ir' BACKUP-MANIFEST.txt
+            grep -q 'Worker: verqivia-company-review' BACKUP-MANIFEST.txt
+            grep -q 'Excluded: API tokens, Worker secret values' BACKUP-MANIFEST.txt
+          )
+          echo "Encrypted payload checksum and safe manifest checks passed."
+
+      - name: Decrypt into an ephemeral directory and validate recovery metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          temp_dir="$(mktemp -d)"
+          trap 'rm -rf "$temp_dir"' EXIT
+          python scripts/backup_crypto.py decrypt \
+            --input cloudflare-backup-input/VERQIVIA-Cloudflare-config.v2.enc \
+            --output "$temp_dir/config.json" \
+            --passphrase-env VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE
+          python scripts/validate_cloudflare_recovery.py \
+            "$temp_dir/config.json" --report "$temp_dir/report.json"
+          cp "$temp_dir/report.json" recovery-validation-report.json
+          chmod 600 recovery-validation-report.json
+          {
+            echo "## Cloudflare recovery input validation"
+            echo
+            echo "- Source backup run: $SOURCE_BACKUP_RUN_ID"
+            echo "- Result: **passed**"
+            echo "- Zone: $(jq -r '.zone_name' recovery-validation-report.json)"
+            echo "- DNS records: $(jq -r '.dns_record_count' recovery-validation-report.json)"
+            echo "- Active Worker version references: $(jq -r '.deployment_version_reference_count' recovery-validation-report.json)"
+            echo "- Worker versions inspected: $(jq -r '.worker_version_count' recovery-validation-report.json)"
+            echo "- Binding inventory entries: $(jq -r '.binding_count' recovery-validation-report.json)"
+            echo "- Worker routes: $(jq -r '.worker_route_count' recovery-validation-report.json)"
+            echo "- Remote Cloudflare resources modified: **No**"
+            echo "- Full remote restore proven: **No** — this validates recovery inputs and non-secret metadata only."
+            echo
+            echo "The decrypted configuration and DNS values were not written to the workflow summary or uploaded."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload sanitized validation report
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: VERQIVIA-Cloudflare-recovery-validation-report-\${{ github.event.workflow_run.id }}
+          path: recovery-validation-report.json
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Remove downloaded encrypted artifact and sanitized report from workspace
+        if: always()
+        shell: bash
+        run: rm -rf cloudflare-backup-input recovery-validation-report.json
