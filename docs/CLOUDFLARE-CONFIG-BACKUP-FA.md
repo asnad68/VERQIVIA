@@ -56,6 +56,16 @@ python scripts/backup_crypto.py decrypt \
 
 ## اعتبارسنجی بازیابی ورودی پشتیبان
 
+### نتیجهٔ اجراشده در ۱ ژانویهٔ ۲۰۲۷
+
+- پشتیبان رمزگذاری‌شده: [Run #53041225664](https://github.com/asnad68/VERQIVIA/actions/runs/53041225664)، Artifact ID: 18361500772.
+- SHA-256 فایل ZIP: 1279d4c6b5d136b0127328f4fff7f7e1cd1fc9a3f79f44d80977c4d0060d6a6e.
+- اعتبارسنجی: [Run #53041252124](https://github.com/asnad68/VERQIVIA/actions/runs/53041252124) با موفقیت تمام شد.
+- گزارش شمارشی امن: Artifact ID 18361216575؛ انقضا ۳۱ مارس ۲۰۲۷.
+- نتیجهٔ اعتبارسنجی: ۹ رکورد DNS، یک نسخهٔ Worker، ۱۱ binding و صفر route در فهرست صادراتی. هیچ منبع زنده‌ای تغییر نکرد.
+
+این نتیجه فقط صحت فایل رمزگذاری‌شده، checksum و سازگاری فرادادهٔ غیرمحرمانه را تأیید می‌کند. **بازیابی کامل منابع Cloudflare همچنان آزمایش نشده است.** فایل رمزگذاری‌شده و گزارش را پیش از انقضا دانلود و خارج از GitHub نگهداری کن؛ گذرواژه باید در مسیر جداگانه‌ای حفظ شود.
+
 پس از اجرای موفق workflow پشتیبان‌گیری در شاخه main، workflow زیر خودکار اجرا می‌شود:
 
 https://github.com/asnad68/VERQIVIA/actions/workflows/cloudflare-config-recovery-validation.yml

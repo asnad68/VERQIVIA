@@ -9,7 +9,7 @@ Scope: repository controls, CI and recovery workflows. This is not an independen
 |---|---|---|
 | Encrypted D1 backup and isolated restore | Passed | D1 restore drill [run #52781391176](https://github.com/asnad68/VERQIVIA/actions/runs/52781391176); 19 tables, 32 rows, 39 schema objects checked and temporary database cleanup succeeded. Off-platform custody and repeatability still need owner-side evidence. |
 | Encrypted Cloudflare configuration export | Passed | [Run #52933172941](https://github.com/asnad68/VERQIVIA/actions/runs/52933172941), artifact #18316685936; checksum and encrypt/decrypt comparison passed. Artifact expires 31 March 2027. |
-| Cloudflare recovery input validation | Implemented, awaiting first post-merge run | The new workflow downloads the encrypted artifact, verifies checksum/manifest, decrypts only in an ephemeral runner directory and validates a sanitized metadata report. It performs no Cloudflare writes and does not prove a full remote restore. See [Cloudflare Recovery Validation](CLOUDFLARE-RECOVERY-VALIDATION.md). |
+| Cloudflare recovery input validation | Passed | [Run #53041252124](https://github.com/asnad68/VERQIVIA/actions/runs/53041252124) validated backup artifact #18361500772, checksum/manifest, authenticated decryption and metadata consistency; report artifact #18361216575 expires 31 March 2027. The sanitized report counted 9 DNS records, 1 Worker version, 11 bindings and 0 routes. No Cloudflare writes were issued. This is not a full remote restore. See [Cloudflare Recovery Validation](CLOUDFLARE-RECOVERY-VALIDATION.md). |
 | Dependency remediation | Passed CI | PR [#79](https://github.com/asnad68/VERQIVIA/pull/79) upgraded dnspython to 2.9.2 in production and development requirements. Required pre-merge checks passed; post-merge checks including container and dependency graph update also passed. The Dependabot dashboard still needs an owner-side confirmation that all four historical alerts have closed. |
 | Main branch protection | Verified active | Owner confirmed the rule in GitHub settings; the branch API reports protected=true and requires test, postgres, container, CodeQL (javascript-typescript) and CodeQL (python). Pull Request requirement, branch up-to-date requirement and no-bypass control were enabled; force pushes and branch deletion are not allowed by the rule. |
 | Private vulnerability reporting | Enabled | Owner verified Enabled in repository Security settings on 1 January 2027. Sensitive reports should use the private reporting route. |
@@ -30,7 +30,7 @@ A clean secret-scanning screen, passing CI, CodeQL, dependency alerts, or an enc
 ## Required next steps
 
 1. Confirm the Dependabot alert list after the 2.9.2 upgrade and do not dismiss alerts manually merely to clear the dashboard.
-2. Review the first Cloudflare recovery-input validation run, then plan a real remote reconstruction only in an isolated non-production environment with synthetic secrets and approved scope.
+2. Plan a real remote reconstruction only in an isolated non-production environment with synthetic secrets and approved scope; the successful input-validation run did not create or alter Cloudflare resources.
 3. Store encrypted D1, source and Cloudflare artifacts outside GitHub retention; keep the passphrase separate.
 4. Run the opt-in synthetic monitoring failure mode, then verify a later successful health run closes the synthetic incident.
 5. Obtain an independent scoped security assessment and retest material findings.

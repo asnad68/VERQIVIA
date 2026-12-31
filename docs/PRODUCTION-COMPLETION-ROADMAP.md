@@ -24,7 +24,7 @@ A workstream may be marked **DONE — VERIFIED** only when its acceptance criter
 | ID | Workstream | Current status | Exit evidence |
 |---|---|---|---|
 | P-01 | Live D1 backup and separate-database restore | **RESTORE DRILL PASSED — run #52781391176 succeeded after PR #73.** The encrypted artifact checksum, authenticated decryption, local SQLite integrity/foreign-key checks, isolated import, schema fingerprint, 19 tables/32 rows/39 schema objects, canonical synthetic identities/proof, and temporary database deletion were verified. Long-term off-platform artifact retention and repeatable operational RPO/RTO evidence remain open. | Preserve encrypted backup outside GitHub retention, repeat on a later backup, document key custody/retention, and measure actual RPO/RTO |
-| P-02 | Cloudflare configuration backup and recovery | **ENCRYPTED EXPORT PASSED; recovery-input validator added; full remote reconstruction still open.** The successful export produced artifact #18316685936. The new workflow will validate checksum, authenticated decryption and metadata consistency after the next successful backup; it performs no Cloudflare writes and is not a full restore. | Store artifact off-platform before expiry, record the first validation run, re-provision secrets separately, then perform a separately authorized reconstruction drill using isolated non-production resources |
+| P-02 | Cloudflare configuration backup and recovery | **ENCRYPTED EXPORT AND RECOVERY-INPUT VALIDATION PASSED; full remote reconstruction still open.** Latest backup run #53041225664 created artifact #18361500772 (SHA-256 1279d4c6b5d136b0127328f4fff7f7e1cd1fc9a3f79f44d80977c4d0060d6a6e). Validation run #53041252124 passed checksum, manifest, authenticated decryption and metadata consistency; sanitized report artifact #18361216575. No Cloudflare writes were issued. | Store artifact off-platform before 31 March 2027, keep passphrase separately, then perform a separately authorized reconstruction drill using isolated non-production resources and document provider-specific secret re-provisioning |
 | P-03 | Data-controller identity, privacy and retention/deletion policy | **INCOMPLETE — external/legal decisions required** | Named responsible legal entity/controller, privacy contact, data map, lawful-basis assessment, processor/subprocessor and location inventory, retention schedule, tested deletion and backup-expiry procedure |
 | P-04 | Independent security assessment and penetration test | **NOT STARTED** | Independent scoped assessment, findings register, remediation evidence, retest and signed closure report |
 | P-05 | Continuous monitoring, outage history and automated alerts | **PARTIALLY IMPLEMENTED —** six-hour readiness/profile check works; the manual synthetic-failure path is added but not yet exercised. It fails before contacting the production Worker and should create a clearly labelled synthetic incident which a later successful health check closes. | Run the synthetic failure once, record that incident creation succeeded, then run normal health verification and record automatic closure; name a response owner and escalation path |
@@ -51,26 +51,30 @@ A workstream may be marked **DONE — VERIFIED** only when its acceptance criter
 
 ### P-02 — Cloudflare configuration backup
 
-**Verified live export on 31 December 2026:** run [#52933172941](https://github.com/asnad68/VERQIVIA/actions/runs/52933172941) completed successfully after the dedicated read-only token was saved as repository secret `CLOUDFLARE_BACKUP_API_TOKEN`. The workflow successfully read the zone, DNS records, active Worker deployment/version metadata, and Worker routes; encrypted the sanitized export; decrypted it and compared the result; verified the SHA-256 checksum; and uploaded artifact [`VERQIVIA-Cloudflare-config-encrypted-backup`](https://github.com/asnad68/VERQIVIA/actions/runs/52933172941).
+**Verified live export on 1 January 2027:** run [#53041225664](https://github.com/asnad68/VERQIVIA/actions/runs/53041225664) completed successfully using the dedicated read-only repository secret CLOUDFLARE_BACKUP_API_TOKEN. The workflow read zone, DNS records, active Worker deployment/version metadata and routes; encrypted the sanitized export; decrypted it and compared the result; checked SHA-256; and uploaded the artifact.
 
-- GitHub artifact ID: `18316685936`
-- Artifact ZIP SHA-256: `75d8b5916d7baaf949bcea97f0a546f9bfbe0eb726780e3fb9ae34f999096646`
-- Created: 31 December 2026
+- GitHub artifact ID: 18361500772
+- Artifact ZIP SHA-256: 1279d4c6b5d136b0127328f4fff7f7e1cd1fc9a3f79f44d80977c4d0060d6a6e
 - Expires: 31 March 2027 (90-day GitHub Actions retention)
-- Permissions used: account-scoped `Workers Scripts Read`; zone-scoped `Zone Read`, `DNS Read`, and `Workers Routes Read` for `verqivia.ir`. No write permissions were added.
+- Permissions used: account-scoped Workers Scripts Read; zone-scoped Zone Read, DNS Read, and Workers Routes Read for verqivia.ir. No write permissions were added.
 
-The initial failed run [#52811017462](https://github.com/asnad68/VERQIVIA/actions/runs/52811017462) stopped on shell syntax after encryption/checksum verification, not on a Cloudflare permission failure. PR [#76](https://github.com/asnad68/VERQIVIA/pull/76) corrected the guard; PR [#77](https://github.com/asnad68/VERQIVIA/pull/77) added a narrow auto-run trigger when backup logic changes. Both are merged.
+**Recovery-input validation passed:** run [#53041252124](https://github.com/asnad68/VERQIVIA/actions/runs/53041252124) checked this exact artifact, verified checksum and manifest, authenticated-decrypted the content into an ephemeral runner directory, checked the allow-listed zone/DNS/Worker metadata and version references, uploaded only a sanitized count report and removed the plaintext working files.
 
-**Scope and limitation:** the artifact contains sanitized zone/DNS metadata, active Worker deployment and version metadata, an allow-listed binding inventory, variable names, and Worker routes. It excludes Worker source modules and secret values. It does not export the Resend dashboard, GitHub repository settings, registrar account, Pages/custom-domain settings, or secret values. A successful export does not prove that the configuration can already be reconstructed safely.
+- Validation report artifact ID: 18361216575; SHA-256 b58faddb3935582db2dd5ad52dc0c0924ad849b3729c7c4f76b4ae7f0f17bf9c
+- Sanitized counts: 9 DNS records, 1 active Worker version, 11 bindings, 0 Worker routes.
+- No Cloudflare write API was called; no live Worker, D1, DNS or route was changed.
+
+The artifact contains sanitized zone/DNS metadata, active Worker deployment and version metadata, an allow-listed binding inventory, variable names and Worker routes. It excludes Worker source modules and secret values; it also omits Resend dashboard settings, GitHub repository settings, registrar account, Pages/custom-domain settings and provider secret values.
+
+**This is not a full Cloudflare restore.** The validator proves the encrypted input is readable and the exported non-secret metadata is internally consistent; it does not recreate remote resources.
 
 **Remaining work:**
-1. Download artifact #18316685936 and store it in owner-controlled storage outside GitHub; retain the checksum and manifest. Keep the decryption passphrase separately.
-2. Perform a documented reconstruction drill in a non-production environment. Do not alter live DNS or the production Worker during the drill.
+1. Download artifact #18361500772 and store it in owner-controlled, access-restricted storage outside GitHub before 31 March 2027; verify its digest and keep the passphrase separately.
+2. Perform a documented reconstruction drill only in a separate non-production environment using synthetic secrets and a reviewed token scoped only to that test environment. Never broaden CLOUDFLARE_BACKUP_API_TOKEN or change live DNS/Worker settings for the test.
 3. Confirm how Worker source, Pages/custom-domain settings, Resend configuration, and provider secrets are independently restored or re-provisioned.
-4. Define an operator-owned retention and expiry plan, and preserve the artifact before 31 March 2027.
-5. Update the runbook with observed restore steps and results.
+4. Define an operator-owned retention and expiry plan and record actual restore time/manual steps.
 
-**Gate closes when:** an operator has downloaded the artifact outside GitHub, verified its checksum and decryption, reconstructed the intended non-secret configuration in a separate environment, and documented the remaining provider-specific secret re-provisioning steps.
+**Gate closes when:** an operator stores the artifact independently, verifies checksum/passphrase recovery, reconstructs the configuration in a separate environment, and documents the remaining provider-specific secret re-provisioning steps.
 
 ### P-10 — Repository governance and vulnerability response
 
