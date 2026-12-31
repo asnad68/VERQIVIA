@@ -84,3 +84,7 @@ The strongest opening is a concrete problem statement rather than a generic tech
 > We are testing a transparent business identity and verification layer that separates identity, claims, evidence and verification procedures. We are looking for a small number of organizations willing to test one real identity-verification workflow and give structured feedback.
 
 The public demo is available through the project website and repository. Any live pilot should use its own agreed data and controls.
+
+## Current pilot preparation assets
+
+Use the [Commercial Pilot Kit](COMMERCIAL-PILOT-KIT.md) for the buyer problem, initial scope, outreach message and public-claims guardrails. Record real results in the [Pilot Evaluation Scorecard](PILOT-EVALUATION-SCORECARD.md). These are planning materials, not evidence of a completed pilot or customer adoption.
