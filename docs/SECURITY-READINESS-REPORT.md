@@ -1,6 +1,6 @@
 # VERQIVIA — Security Readiness Review
 
-Review date: 30 December 2026  
+Review date: 31 December 2026  
 Review scope: repository, CI and recovery workflows only. This is not an independent audit.
 
 ## Current evidence
