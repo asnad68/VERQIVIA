@@ -259,6 +259,26 @@ jobs:
           test -n "$SUBDOMAIN" || { echo "::error::Could not read existing workers.dev subdomain."; exit 1; }
 
           wrangler d1 migrations apply "$TEMP_DB_NAME" --remote --config "$TEMP_CONFIG"
+
+          # Insert and verify one clearly synthetic row in the new temporary D1.
+          # This is not production or backup data and the database is deleted below.
+          cat > "$TEMP_ROOT/synthetic-seed.sql" <<'SQL'
+          INSERT INTO verqivia_identities (
+            nothing_id, identity_json, record_metadata_json, profile_metadata_json,
+            revision, created_at, updated_at
+          ) VALUES (
+            'VERQIVIA-RECOVERY-SYNTHETIC',
+            '{"id":"VERQIVIA-RECOVERY-SYNTHETIC","synthetic":true,"purpose":"isolated-recovery-drill"}',
+            '{}', '{}', 1, '2027-01-01T00:00:00Z', '2027-01-01T00:00:00Z'
+          );
+          SQL
+          wrangler d1 execute "$TEMP_DB_NAME" --remote --config "$TEMP_CONFIG" --file "$TEMP_ROOT/synthetic-seed.sql"
+          SYNTHETIC_CHECK="$(wrangler d1 execute "$TEMP_DB_NAME" --remote --config "$TEMP_CONFIG" --command "SELECT CASE WHEN COUNT(*) = 1 THEN 'SYNTHETIC_SEED_OK' ELSE 'SYNTHETIC_SEED_FAILED' END AS status FROM verqivia_identities WHERE nothing_id = 'VERQIVIA-RECOVERY-SYNTHETIC';")"
+          grep -q "SYNTHETIC_SEED_OK" <<< "$SYNTHETIC_CHECK" || {
+            echo "::error::Synthetic D1 seed could not be verified."
+            exit 1
+          }
+
           wrangler deploy --config "$TEMP_CONFIG"
           TEMP_ADMIN_TOKEN="$(openssl rand -hex 32)"
           TEMP_REVIEW_SECRET="$(openssl rand -hex 32)"
@@ -292,7 +312,8 @@ jobs:
             --argjson bindings "$(jq -r '.binding_count' recovery-output/input-validation-report.json)" \
             '.status=$status | .saved_dns_record_count=$dns_count | .saved_worker_version_count=$versions |
              .saved_binding_count=$bindings | .temporary_worker_ready=true | .temporary_d1_binding_ready=true |
-             .safe_origin_preflight_passed=true | .production_worker_modified=false | .production_d1_modified=false |
+             .synthetic_data_seeded_and_verified=true | .safe_origin_preflight_passed=true |
+             .production_worker_modified=false | .production_d1_modified=false |
              .production_dns_or_routes_modified=false | .production_application_secrets_reused=false | .outbound_email_enabled=false' \
             "$REPORT" > "$REPORT.tmp" && mv "$REPORT.tmp" "$REPORT"
           {
