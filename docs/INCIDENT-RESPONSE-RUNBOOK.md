@@ -58,6 +58,16 @@ This is an operational checklist for the current repository and controlled proto
 
 The six-hour health check is periodic monitoring, not 24/7 incident response. The health workflow includes an opt-in manual synthetic-failure mode that fails before making any production Worker request, creates a clearly labelled synthetic issue, and should be followed by a successful health check that closes it. This mode is not considered tested until an operator records both run URLs and confirms the synthetic issue was closed.
 
+### Running the synthetic alert-path drill
+
+1. Open [VERQIVIA Free Backend Health](../.github/workflows/free-backend-health.yml) under GitHub Actions and select **Run workflow** on `main`.
+2. Set `simulate_failure` to **true** and start the run. This test deliberately fails before making any request to the production Worker; it should create an issue titled `VERQIVIA monitoring recovery drill (synthetic)`.
+3. Confirm the issue was created and contains the failed run URL, without any secret values.
+4. Run the same workflow again with `simulate_failure` **false**. Confirm the health check succeeds and closes the synthetic issue.
+5. Record both run URLs and the issue number in the operations log. If issue creation or auto-close fails, keep the monitoring gate open and investigate.
+
+The workflow currently runs every six hours; this is periodic monitoring and not 24/7 staffed incident response.
+
 ## 8. Open operational decisions
 
 - Name a second recovery operator and set an escalation contact.
