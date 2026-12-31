@@ -26,6 +26,12 @@ A successful run is evidence that the current encrypted artifact is readable wit
 
 A true remote reconstruction test must use an isolated non-production environment, synthetic secrets, a dedicated temporary Worker and test database, and a reviewed write-capable token scoped to that test environment. It must not update live DNS, use production D1 as a restore target, or expose real secret values. Do not add write permissions to CLOUDFLARE_BACKUP_API_TOKEN; it is deliberately read-only.
 
+## Isolated reconstruction workflow (prepared; not yet executed)
+
+The manual workflow [Isolated VERQIVIA Cloudflare reconstruction drill](../.github/workflows/cloudflare-reconstruction-drill.yml) validates a selected successful encrypted backup before any Cloudflare write. It checks the sanitized export against the checked-in non-secret Wrangler variable and D1-binding inventory, creates a uniquely named temporary D1 and a separate workers.dev Worker, applies the checked-in migrations, injects only random temporary application secrets and a dummy `.invalid` mail recipient, then checks `/readyz` and a CORS preflight. An exit handler attempts to delete both temporary resources and uploads only a sanitized report.
+
+**Scope limitation:** this drill is a controlled Worker + D1 reconstruction exercise in the same Cloudflare account. It does not recreate the production zone, DNS, email provider, account settings or custom routes. It must be run manually from protected `main`; no Cloudflare resource has been created by merely adding the workflow. If cleanup fails, do not repeat the drill until the named temporary resources are found and removed.
+
 ## Operator-owned tasks that remain
 
 - Download the encrypted artifact and checksum to access-controlled storage outside GitHub before the artifact expires.
