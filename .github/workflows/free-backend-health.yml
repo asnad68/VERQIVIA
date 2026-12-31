@@ -4,6 +4,12 @@ on:
     # A real, bounded readiness + synthetic identity check every six hours.
     - cron: "19 */6 * * *"
   workflow_dispatch:
+    inputs:
+      simulate_failure:
+        description: "Inject a synthetic failure before contacting the production Worker to test alert handling"
+        required: false
+        type: boolean
+        default: false
   push:
     branches: ["main"]
     paths:
@@ -33,6 +39,13 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+      - name: Simulate a failure without contacting the production Worker
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.simulate_failure }}
+        shell: bash
+        run: |
+          echo "::error::Synthetic alert-path test requested; the production API was not called."
+          exit 1
+
       - name: Check deployed Worker readiness and synthetic profile
         run: python scripts/check_backend_health.py --origin "$API_ORIGIN" --attempts 3 --interval-seconds 5
 
@@ -50,12 +63,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SIMULATE_FAILURE: ${{ github.event_name == 'workflow_dispatch' && inputs.simulate_failure }}
         shell: bash
         run: |
           set -euo pipefail
-          title="VERQIVIA automated service health alert"
-          existing="$(gh issue list --state open --limit 100 --json number,title --jq '.[] | select(.title == "VERQIVIA automated service health alert") | .number' | head -n 1)"
-          body="The scheduled or manually requested VERQIVIA Worker health check failed. Run: $RUN_URL. Commit: $GITHUB_SHA. This automated issue contains no secrets. Check Worker readiness, the synthetic profile route and current GitHub Actions logs."
+          if [ "$SIMULATE_FAILURE" = "true" ]; then
+            title="VERQIVIA monitoring recovery drill (synthetic)"
+            body="Synthetic monitoring drill only: a failure was injected before any production Worker request. Run: $RUN_URL. Commit: $GITHUB_SHA. This issue contains no secrets. A later successful health check should close this test incident."
+          else
+            title="VERQIVIA automated service health alert"
+            body="The scheduled or manually requested VERQIVIA Worker health check failed. Run: $RUN_URL. Commit: $GITHUB_SHA. This automated issue contains no secrets. Check Worker readiness, the synthetic profile route and current GitHub Actions logs."
+          fi
+          existing="$(gh issue list --state open --limit 100 --json number,title --jq --arg title "$title" '.[] | select(.title == $title) | .number' | head -n 1)"
           if [ -n "$existing" ]; then
             gh issue comment "$existing" --body "$body"
           else
@@ -79,9 +98,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          title="VERQIVIA automated service health alert"
-          existing="$(gh issue list --state open --limit 100 --json number,title --jq '.[] | select(.title == "VERQIVIA automated service health alert") | .number' | head -n 1)"
-          if [ -n "$existing" ]; then
-            gh issue comment "$existing" --body "The automated VERQIVIA health check passed again. Recovery check: $RUN_URL"
-            gh issue close "$existing" --reason completed
-          fi
+          for title in "VERQIVIA automated service health alert" "VERQIVIA monitoring recovery drill (synthetic)"; do
+            existing="$(gh issue list --state open --limit 100 --json number,title --jq --arg title "$title" '.[] | select(.title == $title) | .number' | head -n 1)"
+            if [ -n "$existing" ]; then
+              gh issue comment "$existing" --body "The automated VERQIVIA health check passed again. Recovery check: $RUN_URL"
+              gh issue close "$existing" --reason completed
+            fi
+          done
