@@ -169,7 +169,7 @@ jobs:
             sha256sum --check VERQIVIA-Cloudflare-config.v2.enc.sha256
           )
 
-          if find backup-output -maxdepth 1 -type f \\( -name '*.json' -o -name '*.sql' \\) | grep -q .; then
+          if find backup-output -maxdepth 1 -type f \( -name '*.json' -o -name '*.sql' \) | grep -q .; then
             echo "::error::Plaintext configuration or SQL must never be uploaded as an artifact."
             exit 1
           fi
