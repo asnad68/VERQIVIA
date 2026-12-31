@@ -19,13 +19,13 @@ concurrency:
 
 jobs:
   validate-recovery-input:
-    if: \${{ github.event.workflow_run.conclusion == 'success' }}
+    if: ${{ github.event.workflow_run.conclusion == 'success' }}
     name: Verify encrypted artifact and recovery metadata (no Cloudflare writes)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE: \${{ secrets.VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE }}
-      SOURCE_BACKUP_RUN_ID: \${{ github.event.workflow_run.id }}
+      VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE }}
+      SOURCE_BACKUP_RUN_ID: ${{ github.event.workflow_run.id }}
     steps:
       - name: Check out trusted main-branch recovery validator
         uses: actions/checkout@v7
@@ -53,9 +53,9 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: VERQIVIA-Cloudflare-config-encrypted-backup
-          repository: \${{ github.repository }}
-          run-id: \${{ github.event.workflow_run.id }}
-          github-token: \${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
           path: cloudflare-backup-input
 
       - name: Verify checksum and manifest
@@ -110,7 +110,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: VERQIVIA-Cloudflare-recovery-validation-report-\${{ github.event.workflow_run.id }}
+          name: VERQIVIA-Cloudflare-recovery-validation-report-${{ github.event.workflow_run.id }}
           path: recovery-validation-report.json
           if-no-files-found: error
           retention-days: 90
