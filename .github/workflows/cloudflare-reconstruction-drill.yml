@@ -1,0 +1,312 @@
+name: Isolated VERQIVIA Cloudflare reconstruction drill
+
+on:
+  workflow_dispatch:
+    inputs:
+      backup_run_id:
+        description: "Successful run ID of Build encrypted VERQIVIA Cloudflare configuration backup"
+        required: true
+        default: "53041225664"
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: verqivia-cloudflare-reconstruction-drill
+  cancel-in-progress: false
+
+jobs:
+  reconstruct:
+    name: Rebuild temporary Worker and D1, smoke test and delete both
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE }}
+      GH_TOKEN: ${{ github.token }}
+      SOURCE_BACKUP_RUN_ID: ${{ inputs.backup_run_id }}
+
+    steps:
+      - name: Check out the protected source
+        uses: actions/checkout@v7
+        with:
+          ref: main
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      - name: Install pinned backup dependency and Wrangler
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check cryptography==50.0.2
+          npm install --global wrangler@4
+          mkdir -p recovery-output
+
+      - name: Validate branch, backup run and required secret availability
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = "refs/heads/main" || { echo "::error::Run this recovery drill from protected main only."; exit 1; }
+          [[ "$SOURCE_BACKUP_RUN_ID" =~ ^[0-9]{1,20}$ ]] || { echo "::error::Invalid backup run ID."; exit 1; }
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::CLOUDFLARE_API_TOKEN is missing."; exit 1; }
+          test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "::error::CLOUDFLARE_ACCOUNT_ID is missing."; exit 1; }
+          test -n "$VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE" || { echo "::error::Recovery passphrase is missing."; exit 1; }
+          test "$(printf '%s' "$VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE" | wc -c)" -ge 32 || { echo "::error::Recovery passphrase must have at least 32 characters."; exit 1; }
+          RUN_JSON="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_BACKUP_RUN_ID")"
+          jq -e '.name == "Build encrypted VERQIVIA Cloudflare configuration backup" and .status == "completed" and .conclusion == "success" and .head_branch == "main"' <<< "$RUN_JSON" >/dev/null || {
+            echo "::error::Selected run is not a successful Cloudflare configuration backup on main."
+            exit 1
+          }
+          echo "Selected backup run and secret availability validated; no secret values printed."
+
+      - name: Download the encrypted Cloudflare configuration artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: VERQIVIA-Cloudflare-config-encrypted-backup
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.backup_run_id }}
+          github-token: ${{ github.token }}
+          path: cloudflare-reconstruction-input
+
+      - name: Verify, decrypt and validate recovery metadata before any Cloudflare write
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          TEMP_ROOT="$RUNNER_TEMP/verqivia-cloudflare-reconstruction"
+          mkdir -p "$TEMP_ROOT"
+          test -s cloudflare-reconstruction-input/VERQIVIA-Cloudflare-config.v2.enc
+          test -s cloudflare-reconstruction-input/VERQIVIA-Cloudflare-config.v2.enc.sha256
+          test -s cloudflare-reconstruction-input/BACKUP-MANIFEST.txt
+          (
+            cd cloudflare-reconstruction-input
+            sha256sum --check VERQIVIA-Cloudflare-config.v2.enc.sha256
+            grep -q 'Zone: verqivia.ir' BACKUP-MANIFEST.txt
+            grep -q 'Worker: verqivia-company-review' BACKUP-MANIFEST.txt
+            grep -q 'Excluded: API tokens, Worker secret values' BACKUP-MANIFEST.txt
+          )
+          python scripts/backup_crypto.py decrypt \
+            --input cloudflare-reconstruction-input/VERQIVIA-Cloudflare-config.v2.enc \
+            --output "$TEMP_ROOT/config.json" \
+            --passphrase-env VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE
+          python scripts/validate_cloudflare_recovery.py \
+            "$TEMP_ROOT/config.json" \
+            --report recovery-output/input-validation-report.json
+          jq -e '.status == "passed" and .zone_name == "verqivia.ir" and .worker_name == "verqivia-company-review" and .worker_route_count == 0 and .remote_cloudflare_resources_modified == false and .full_restore_proven == false' \
+            recovery-output/input-validation-report.json >/dev/null || {
+            echo "::error::Backup does not match the expected no-custom-route reconstruction scope."
+            exit 1
+          }
+          python - "$TEMP_ROOT/config.json" wrangler.toml <<'PY'
+          import json, sys, tomllib
+          from pathlib import Path
+          saved = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          wrangler = tomllib.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
+          active_ids = {v["version_id"] for v in saved["active_worker_deployment"]["versions"]}
+          versions = [v for v in saved["active_worker_versions"] if v["id"] in active_ids]
+          if len(versions) != len(active_ids) or not versions:
+              raise SystemExit("Active deployment references do not match the saved version inventory.")
+          expected = set()
+          for version in versions:
+              expected.update(version.get("variable_names", []))
+          actual = set(wrangler.get("vars", {}).keys())
+          if expected != actual:
+              raise SystemExit("Checked-in non-secret Worker variable names do not match saved active-version metadata.")
+          bindings = {item.get("name") for version in versions for item in version.get("binding_inventory", []) if isinstance(item, dict)}
+          configured_d1 = {item.get("binding") for item in wrangler.get("d1_databases", [])}
+          if "DB" not in bindings or "DB" not in configured_d1:
+              raise SystemExit("Saved Worker inventory and checked-in D1 binding do not match.")
+          print("Saved Worker metadata matches checked-in non-secret variables and the D1 binding.")
+          PY
+          echo "Recovery input passed validation. No Cloudflare resources changed yet."
+
+      - name: Rebuild temporary resources, smoke test, and clean up
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          API_ROOT="https://api.cloudflare.com/client/v4"
+          TEMP_ROOT="$RUNNER_TEMP/verqivia-cloudflare-reconstruction"
+          TEMP_CONFIG="$TEMP_ROOT/wrangler.recovery.toml"
+          REPORT="$GITHUB_WORKSPACE/recovery-output/reconstruction-report.json"
+          TEMP_SUFFIX="$(openssl rand -hex 4)"
+          TEMP_WORKER="verqivia-rec-$GITHUB_RUN_ID-$TEMP_SUFFIX"
+          TEMP_DB_NAME="verqivia-rec-db-$GITHUB_RUN_ID-$TEMP_SUFFIX"
+          TEMP_DB_ID=""
+          WORKER_DELETE_STATUS="not_attempted"
+          DB_DELETE_STATUS="not_attempted"
+          CLEANUP_FAILED=0
+          RESULT_STATUS="failed"
+          mkdir -p "$TEMP_ROOT"
+          jq -n --arg backup_run "$SOURCE_BACKUP_RUN_ID" --arg worker "$TEMP_WORKER" --arg database "$TEMP_DB_NAME" '{
+            status:"in_progress", backup_run_id:$backup_run, temporary_worker_name:$worker, temporary_database_name:$database,
+            production_worker_modified:false, production_d1_modified:false, production_dns_or_routes_modified:false,
+            production_application_secrets_reused:false, outbound_email_enabled:false, cleanup_status:"pending"
+          }' > "$REPORT"
+
+          cleanup() {
+            rc=$?
+            trap - EXIT
+            set +e
+            worker_response="$TEMP_ROOT/delete-worker.json"
+            worker_http="$(curl --silent --show-error -o "$worker_response" -w '%{http_code}' -X DELETE \
+              -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+              "$API_ROOT/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/$TEMP_WORKER")"
+            if [[ "$worker_http" == "200" ]] && jq -e '.success == true' "$worker_response" >/dev/null 2>&1; then
+              WORKER_DELETE_STATUS="deleted"
+            elif [[ "$worker_http" == "404" ]]; then
+              WORKER_DELETE_STATUS="not_created_or_already_deleted"
+            else
+              WORKER_DELETE_STATUS="failed"
+              CLEANUP_FAILED=1
+              echo "::error::Temporary Worker cleanup failed. Check Cloudflare for the generated temporary script name."
+            fi
+            if [[ -z "$TEMP_DB_ID" ]]; then
+              list_response="$(curl --silent --show-error -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+                "$API_ROOT/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database?per_page=100&page=1")"
+              TEMP_DB_ID="$(jq -r --arg name "$TEMP_DB_NAME" '[.result[]? | select(.name == $name) | (.uuid // .database_id // empty)][0] // empty' <<< "$list_response" 2>/dev/null)"
+            fi
+            if [[ -n "$TEMP_DB_ID" ]]; then
+              db_response="$TEMP_ROOT/delete-database.json"
+              db_http="$(curl --silent --show-error -o "$db_response" -w '%{http_code}' -X DELETE \
+                -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+                "$API_ROOT/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database/$TEMP_DB_ID")"
+              if [[ "$db_http" == "200" ]] && jq -e '.success == true' "$db_response" >/dev/null 2>&1; then
+                DB_DELETE_STATUS="deleted"
+              elif [[ "$db_http" == "404" ]]; then
+                DB_DELETE_STATUS="not_created_or_already_deleted"
+              else
+                DB_DELETE_STATUS="failed"
+                CLEANUP_FAILED=1
+                echo "::error::Temporary D1 cleanup failed. Check Cloudflare for the generated temporary database name."
+              fi
+            else
+              DB_DELETE_STATUS="not_created"
+            fi
+            if [[ -f "$REPORT" ]]; then
+              jq --arg worker_cleanup "$WORKER_DELETE_STATUS" --arg database_cleanup "$DB_DELETE_STATUS" \
+                --arg cleanup_status "$([[ "$CLEANUP_FAILED" -eq 0 ]] && echo passed || echo failed)" --arg status "$RESULT_STATUS" \
+                '.status=$status | .worker_cleanup_status=$worker_cleanup | .database_cleanup_status=$database_cleanup | .cleanup_status=$cleanup_status' \
+                "$REPORT" > "$REPORT.tmp" && mv "$REPORT.tmp" "$REPORT"
+            fi
+            rm -f "$TEMP_CONFIG" "$TEMP_ROOT/config.json"
+            rm -rf "$GITHUB_WORKSPACE/cloudflare-reconstruction-input"
+            if [[ "$CLEANUP_FAILED" -ne 0 && "$rc" -eq 0 ]]; then rc=1; fi
+            exit "$rc"
+          }
+          trap cleanup EXIT
+
+          CREATE_RESPONSE="$(curl --fail-with-body --silent --show-error -X POST \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" \
+            --data "{\"name\":\"$TEMP_DB_NAME\",\"primary_location_hint\":\"weur\"}" \
+            "$API_ROOT/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database")"
+          TEMP_DB_ID="$(jq -r 'if .success then (.result.uuid // .result.database_id // empty) else empty end' <<< "$CREATE_RESPONSE")"
+          test -n "$TEMP_DB_ID" || { echo "::error::Cloudflare did not return the temporary D1 identifier."; exit 1; }
+
+          python - "$TEMP_WORKER" "$TEMP_DB_NAME" "$TEMP_DB_ID" "$TEMP_CONFIG" <<'PY'
+          import re, sys
+          from pathlib import Path
+          worker_name, database_name, database_id, output = sys.argv[1:]
+          text = Path("wrangler.toml").read_text(encoding="utf-8")
+          replacements = [
+              ('name = "verqivia-company-review"', f'name = "{worker_name}"'),
+              ('NOTHING_PUBLIC_SITE_ORIGIN = "https://asnad68.github.io/VERQIVIA"', 'NOTHING_PUBLIC_SITE_ORIGIN = "https://recovery-test.invalid"'),
+              ('NOTHING_ALLOWED_ORIGIN = "https://verqivia.ir,https://www.verqivia.ir,https://asnad68.github.io"', 'NOTHING_ALLOWED_ORIGIN = "https://recovery-test.invalid"'),
+              ('NOTHING_EMAIL_FROM = "VERQIVIA <notifications@mail.verqivia.ir>"', 'NOTHING_EMAIL_FROM = "VERQIVIA Recovery Drill <no-reply@recovery-test.invalid>"'),
+              ('NOTHING_COMPANY_REVIEW_SENDER_DOMAIN = "mail.verqivia.ir"', 'NOTHING_COMPANY_REVIEW_SENDER_DOMAIN = "recovery-test.invalid"'),
+              ('NOTHING_ORG_SELF_SERVICE_ENABLED = "true"', 'NOTHING_ORG_SELF_SERVICE_ENABLED = "false"'),
+              ('database_name = "verqivia-company-review-db"', f'database_name = "{database_name}"'),
+              ('database_id = "00000000-0000-0000-0000-000000000000"', f'database_id = "{database_id}"'),
+          ]
+          for old, new in replacements:
+              if text.count(old) != 1:
+                  raise SystemExit("Checked-in Worker config changed; refusing to guess at recovery replacements.")
+              text = text.replace(old, new, 1)
+          text = re.sub(r'\n# Daily cleanup for expired organization authentication challenges,[\s\S]*?\[triggers\]\s*\ncrons = \[[^\n]*\]\s*', '\n', text, count=1)
+          if "[triggers]" in text or "verqivia.ir" in text or "mail.verqivia.ir" in text:
+              raise SystemExit("Temporary Worker config still contains a production domain or cron trigger.")
+          Path(output).write_text(text, encoding="utf-8")
+          PY
+
+          SUBDOMAIN_RESPONSE="$(curl --fail-with-body --silent --show-error \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "$API_ROOT/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain")"
+          SUBDOMAIN="$(jq -r 'if .success then (.result.subdomain // empty) else empty end' <<< "$SUBDOMAIN_RESPONSE")"
+          test -n "$SUBDOMAIN" || { echo "::error::Could not read existing workers.dev subdomain."; exit 1; }
+
+          wrangler d1 migrations apply "$TEMP_DB_NAME" --remote --config "$TEMP_CONFIG"
+          wrangler deploy --config "$TEMP_CONFIG"
+          TEMP_ADMIN_TOKEN="$(openssl rand -hex 32)"
+          TEMP_REVIEW_SECRET="$(openssl rand -hex 32)"
+          echo "::add-mask::$TEMP_ADMIN_TOKEN"
+          echo "::add-mask::$TEMP_REVIEW_SECRET"
+          printf '%s' "$TEMP_ADMIN_TOKEN" | wrangler secret put NOTHING_COMPANY_REVIEW_ADMIN_TOKEN --config "$TEMP_CONFIG"
+          printf '%s' "$TEMP_REVIEW_SECRET" | wrangler secret put NOTHING_COMPANY_REVIEW_SECRET --config "$TEMP_CONFIG"
+          printf '%s' "recovery-drill@example.invalid" | wrangler secret put NOTHING_EMAIL_TEST_RECIPIENT --config "$TEMP_CONFIG"
+          printf '%s' "DISABLED_RECOVERY_DRILL_NOT_A_REAL_RESEND_KEY" | wrangler secret put RESEND_API_KEY --config "$TEMP_CONFIG"
+
+          WORKER_ORIGIN="https://$TEMP_WORKER.$SUBDOMAIN.workers.dev"
+          curl --retry 5 --retry-delay 2 --retry-all-errors --fail-with-body --silent --show-error \
+            "$WORKER_ORIGIN/readyz" > "$TEMP_ROOT/ready.json"
+          jq -e '.status == "ready" and .database == true' "$TEMP_ROOT/ready.json" >/dev/null
+
+          PREFLIGHT_HTTP="$(curl --silent --show-error --output "$TEMP_ROOT/preflight.json" \
+            --dump-header "$TEMP_ROOT/preflight.headers" --write-out '%{http_code}' -X OPTIONS \
+            -H "Origin: https://recovery-test.invalid" \
+            -H "Access-Control-Request-Method: POST" -H "Access-Control-Request-Headers: Content-Type" \
+            "$WORKER_ORIGIN/v1/company-review/details")"
+          test "$PREFLIGHT_HTTP" = "204" || { echo "::error::Isolated Worker failed safe-origin CORS preflight."; exit 1; }
+          grep -iq '^access-control-allow-origin: https://recovery-test.invalid' "$TEMP_ROOT/preflight.headers" || {
+            echo "::error::Isolated Worker did not return the safe-origin CORS header."
+            exit 1
+          }
+
+          RESULT_STATUS="passed"
+          jq --arg status "$RESULT_STATUS" \
+            --argjson dns_count "$(jq -r '.dns_record_count' recovery-output/input-validation-report.json)" \
+            --argjson versions "$(jq -r '.worker_version_count' recovery-output/input-validation-report.json)" \
+            --argjson bindings "$(jq -r '.binding_count' recovery-output/input-validation-report.json)" \
+            '.status=$status | .saved_dns_record_count=$dns_count | .saved_worker_version_count=$versions |
+             .saved_binding_count=$bindings | .temporary_worker_ready=true | .temporary_d1_binding_ready=true |
+             .safe_origin_preflight_passed=true | .production_worker_modified=false | .production_d1_modified=false |
+             .production_dns_or_routes_modified=false | .production_application_secrets_reused=false | .outbound_email_enabled=false' \
+            "$REPORT" > "$REPORT.tmp" && mv "$REPORT.tmp" "$REPORT"
+          {
+            echo "## Isolated Cloudflare reconstruction drill"
+            echo
+            echo "- Backup run: $SOURCE_BACKUP_RUN_ID"
+            echo "- Temporary Worker and D1 readiness: **passed**"
+            echo "- Safe-origin CORS preflight: **passed**"
+            echo "- Production Worker/D1/DNS/routes changed: **No**"
+            echo "- Production application secrets or outbound email used: **No**"
+            echo "- Temporary resources are deleted by the exit cleanup handler."
+            echo "- This validates Worker + D1 reconstruction only; it does not restore production DNS or prove full zone recovery."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload sanitized reconstruction report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: VERQIVIA-Cloudflare-reconstruction-drill-${{ github.run_id }}
+          path: |
+            recovery-output/input-validation-report.json
+            recovery-output/reconstruction-report.json
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Remove decrypted recovery workspace and input artifact
+        if: always()
+        shell: bash
+        run: |
+          rm -rf "$RUNNER_TEMP/verqivia-cloudflare-reconstruction" cloudflare-reconstruction-input
