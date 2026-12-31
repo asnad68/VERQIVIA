@@ -7,7 +7,9 @@ on:
       - main
     paths:
       - ".github/workflows/cloudflare-config-encrypted-backup.yml"
+      - ".github/workflows/cloudflare-config-recovery-validation.yml"
       - "scripts/backup_crypto.py"
+      - "scripts/validate_cloudflare_recovery.py"
 
 permissions:
   contents: read
