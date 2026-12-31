@@ -1,7 +1,7 @@
 # راهنمای پشتیبان تنظیمات Cloudflare برای VERQIVIA
 
 ## چه چیزی تهیه می‌شود؟
-Workflow دستی `Build encrypted VERQIVIA Cloudflare configuration backup` یک نسخه رمزگذاری‌شده از موارد زیر تهیه می‌کند:
+Workflow دستی/خودکار `Build encrypted VERQIVIA Cloudflare configuration backup` یک نسخه رمزگذاری‌شده از موارد زیر تهیه می‌کند:
 - اطلاعات پایه Zone دامنه `verqivia.ir`
 - رکوردهای DNS موجود در زمان اجرا
 - فراداده و فهرست نام/نوع Bindingهای Worker با حذف مقادیر
@@ -19,7 +19,7 @@ Workflow دستی `Build encrypted VERQIVIA Cloudflare configuration backup` ی�
 - تاریخ انقضا: ۳۱ مارس ۲۰۲۷
 
 برای اجرای دستی: در GitHub مخزن VERQIVIA به Actions برو، Workflow را انتخاب کن و روی `Run workflow` کلیک کن. پس از موفقیت، Artifact را دانلود کن. فایل را در فضای مالکانه و محدودشده خارج از GitHub نگه دار و عبارت رمز را جداگانه ذخیره کن.
-صفحه مستقیم:صفحه مستقیم: https://github.com/asnad68/VERQIVIA/actions/workflows/cloudflare-config-encrypted-backup.yml
+صفحه مستقیم: https://github.com/asnad68/VERQIVIA/actions/workflows/cloudflare-config-encrypted-backup.yml
 
 ## مجوزهای لازم
 برای این Workflow از Secret جداگانهٔ GitHub با نام `CLOUDFLARE_BACKUP_API_TOKEN` استفاده می‌شود. این توکن فقط برای پشتیبان‌گیری تنظیمات Cloudflare است و نباید جایگزین `CLOUDFLARE_API_TOKEN` شود؛ توکن دوم ممکن است برای استقرار Worker و پشتیبان D1 لازم باشد.
