@@ -1,44 +1,42 @@
 # VERQIVIA — Security Readiness Review
 
-Review date: 31 December 2026  
-Review scope: repository, CI and recovery workflows only. This is not an independent audit.
+Review date: 1 January 2027  
+Scope: repository controls, CI and recovery workflows. This is not an independent audit.
 
-## Current evidence
+## Verified evidence
 
-| Area | State | Evidence |
+| Area | Current state | Evidence / limitation |
 |---|---|---|
-| Encrypted D1 backup | Passed | [Run #52391760390](https://github.com/asnad68/VERQIVIA/actions/runs/52391760390) |
-| Isolated D1 restore | Passed | [Run #52781391176](https://github.com/asnad68/VERQIVIA/actions/runs/52781391176); 19 tables, 32 rows, 39 schema objects checked; temporary database removed |
-| Main CI | Passed | [Run #52786843490](https://github.com/asnad68/VERQIVIA/actions/runs/52786843490) |
-| CodeQL | Passed | [Run #52786843548](https://github.com/asnad68/VERQIVIA/actions/runs/52786843548) |
-| Dependency update automation | Configured | Dependabot weekly for GitHub Actions, Python, npm and Docker |
-| Source archive | Implemented | Source snapshot and Git bundle; GitHub artifact retention is 90 days |
-| Secret separation | Documented | See [Secret Inventory](SECRET-INVENTORY.md); actual values are not readable through repository contents and were not inspected |
+| Encrypted D1 backup and isolated restore | Passed | D1 restore drill [run #52781391176](https://github.com/asnad68/VERQIVIA/actions/runs/52781391176); 19 tables, 32 rows, 39 schema objects checked and temporary database cleanup succeeded. Off-platform custody and repeatability still need owner-side evidence. |
+| Encrypted Cloudflare configuration export | Passed | [Run #52933172941](https://github.com/asnad68/VERQIVIA/actions/runs/52933172941), artifact #18316685936; checksum and encrypt/decrypt comparison passed. Artifact expires 31 March 2027. |
+| Cloudflare recovery input validation | Implemented, awaiting first post-merge run | The new workflow downloads the encrypted artifact, verifies checksum/manifest, decrypts only in an ephemeral runner directory and validates a sanitized metadata report. It performs no Cloudflare writes and does not prove a full remote restore. See [Cloudflare Recovery Validation](CLOUDFLARE-RECOVERY-VALIDATION.md). |
+| Dependency remediation | Passed CI | PR [#79](https://github.com/asnad68/VERQIVIA/pull/79) upgraded dnspython to 2.9.2 in production and development requirements. Required pre-merge checks passed; post-merge checks including container and dependency graph update also passed. The Dependabot dashboard still needs an owner-side confirmation that all four historical alerts have closed. |
+| Main branch protection | Verified active | Owner confirmed the rule in GitHub settings; the branch API reports protected=true and requires test, postgres, container, CodeQL (javascript-typescript) and CodeQL (python). Pull Request requirement, branch up-to-date requirement and no-bypass control were enabled; force pushes and branch deletion are not allowed by the rule. |
+| Private vulnerability reporting | Enabled | Owner verified Enabled in repository Security settings on 1 January 2027. Sensitive reports should use the private reporting route. |
+| Secret scanning and push protection | Enabled; no unresolved secret alerts reported | Owner saw “No secrets found” on the repository secret-scanning page; Push protection was On. This does not prove that every historical or unrecognized secret has been found. |
+| Dependency scanning | Enabled | Dependency graph, Dependabot alerts, Dependabot security updates and Malware alerts were shown as On. Weekly updates are configured for GitHub Actions, Python, npm and Docker. |
+| Code scanning | Enabled | CodeQL Advanced setup is enabled and recent JavaScript/TypeScript and Python scans passed. This is not a substitute for penetration testing. |
+| Monitoring and incident response | Partially implemented | A six-hour health workflow checks readiness and a synthetic profile. A manual synthetic-failure mode has been added to exercise the issue creation/recovery-close path without calling the production Worker; this is not complete until an operator runs it and records both run URLs. |
+| Privacy and retention | Open | A technical data-map/retention register is drafted. Controller identity, lawful basis, provider/subprocessor locations, approved periods and tested deletion remain legal/owner decisions. |
+| Independent security assessment | Not started | No independent penetration-test report, remediation register and retest evidence are available. |
+| External recovery custody and Cloudflare reconstruction | Open | Off-platform backup storage, separate passphrase recovery and a true non-production Cloudflare resource reconstruction are not yet proven. |
+| OIDC/SSO, domain verification and real-organization pilot | Open | These are separate implementation/operational gates. No paying customer or completed real-organization pilot is evidenced. |
+| Post-quantum migration | Incomplete | The current production proof profile remains Ed25519; the ML-DSA profile is experimental and not integrated end to end. Do not claim post-quantum readiness. |
 
-## Open blockers
+## Security boundary
 
-1. **Cloudflare configuration backup:** the encrypted export passed on 31 December 2026 in [run #52933172941](https://github.com/asnad68/VERQIVIA/actions/runs/52933172941). Artifact #18316685936 was uploaded with ZIP SHA-256 `75d8b5916d7baaf949bcea97f0a546f9bfbe0eb726780e3fb9ae34f999096646` and expires 31 March 2027. All configured read endpoints succeeded; encryption/decryption comparison and checksum passed. This closes the live-export/permission test only. Off-platform storage and a non-production reconstruction drill remain outstanding; Worker source, secret values, Pages settings, Resend configuration, and registrar credentials are not included.
-2. **Independent storage:** GitHub Actions artifacts expire after 90 days. An operator-controlled backup outside GitHub must hold the encrypted D1 archive, successful Cloudflare configuration archive, and source archive. The decryption phrase must be stored separately. Independent long-term storage and a human-operated restore using that copy are not yet proven.
-3. **Branch governance:** the repository Rulesets endpoint returned an empty list. The branch-protection API could not be read by the connected integration; the existing setup note records `main` as unprotected at the last owner-side check. The owner must configure and verify the recommended main-branch rule.
-4. **Vulnerability reporting and repository scanning:** private reporting, secret scanning and push protection are not verified as active. Check repository Security settings and enable available controls.
-5. **Independent security review:** no third-party penetration test, remediation register or retest evidence is available.
-6. **Privacy and retention:** responsible legal entity, data map, processing purposes, provider locations, retention periods and tested deletion/backup expiry remain open.
-7. **Monitoring:** the health workflow runs every six hours and issues/clears an issue-based alert. This is not 24/7 monitoring; deliberate failure-path testing and a named response owner remain open.
-8. **Enterprise identity:** OIDC/SSO is not configured. Domain and mailbox control do not independently establish legal-entity status or representative authority.
-9. **Cryptography:** the current production proof profile remains Ed25519. The ML-DSA profile is experimental and not integrated end-to-end. Do not claim whole-platform post-quantum security.
+A clean secret-scanning screen, passing CI, CodeQL, dependency alerts, or an encrypted backup is evidence for those specific controls only. None proves that VERQIVIA is independently audited or generally enterprise-production-ready.
 
-## Minimum exit criteria
+## Required next steps
 
-- Successful encrypted D1 and Cloudflare configuration backups stored outside GitHub with verified checksums and separate recovery of the passphrase.
-- A non-production reconstruction exercise for DNS, Worker settings and routes.
-- Enforced main-branch pull-request and status-check rules.
-- Verified private vulnerability reporting and available secret-scanning protections.
-- Independent scoped security review, remediation and retest.
-- Approved privacy, retention and deletion arrangements with end-to-end test evidence.
-- Tested incident/alert/recovery workflow and named operational owner.
-- Tested enterprise authentication, organization membership enforcement and account recovery.
-- A bounded, voluntary real-organization pilot with consent and human authority review.
+1. Confirm the Dependabot alert list after the 2.9.2 upgrade and do not dismiss alerts manually merely to clear the dashboard.
+2. Review the first Cloudflare recovery-input validation run, then plan a real remote reconstruction only in an isolated non-production environment with synthetic secrets and approved scope.
+3. Store encrypted D1, source and Cloudflare artifacts outside GitHub retention; keep the passphrase separate.
+4. Run the opt-in synthetic monitoring failure mode, then verify a later successful health run closes the synthetic incident.
+5. Obtain an independent scoped security assessment and retest material findings.
+6. Approve the data controller, privacy notice, provider inventory, retention/deletion process and incident escalation owner before accepting confidential organization data.
+7. Keep demos synthetic until the relevant gates are closed.
 
 ## Release boundary
 
-Until these criteria are evidenced, keep the public demo synthetic and limit real-organization activity to controlled tests. Do not describe VERQIVIA as independently audited or generally enterprise-production-ready.
+Until the open items above are evidenced, describe VERQIVIA as a working technical prototype with controlled-pilot components. Do not describe it as independently audited, legally certified, generally enterprise-production-ready, or post-quantum secure.

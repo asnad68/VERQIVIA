@@ -1,7 +1,7 @@
 # VERQIVIA — Investor & Strategic-Partner Overview
 
 **Version:** 1.0  
-**As of:** 26 December 2026  
+**As of:** 1 January 2027  
 **Classification:** Non-confidential overview  
 **Stage:** Working technical pilot; commercial validation not yet demonstrated
 
@@ -113,3 +113,7 @@ A serious evaluator should ask:
 - Who is accountable for privacy, incident response, key custody and service continuity?
 
 We welcome rigorous scrutiny. The project's goal is to earn trust with evidence—not to ask partners to assume it.
+
+## Current preparation material
+
+For a scoped design-partner conversation, use the [Commercial Pilot Kit](COMMERCIAL-PILOT-KIT.md) and [Pilot Evaluation Scorecard](PILOT-EVALUATION-SCORECARD.md). For current operational limits, use the [Security Readiness Report](SECURITY-READINESS-REPORT.md) and [Production Completion Roadmap](PRODUCTION-COMPLETION-ROADMAP.md). The current work adds repository controls and recovery-input validation but does not close independent audit, legal/privacy, full Cloudflare restore or real-customer validation gates.

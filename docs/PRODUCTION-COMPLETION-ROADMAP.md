@@ -1,6 +1,6 @@
 # VERQIVIA — Production Completion Roadmap
 
-**Last updated:** 31 December 2026  
+**Last updated:** 1 January 2027  
 **Status:** Open — production gates are not yet closed  
 **Canonical tracker:** this document  
 **Related documents:** [Repository roadmap](ROADMAP.md), [Release readiness](RELEASE-READINESS.md), [Recovery Runbook](RECOVERY-RUNBOOK.md), [Secret Inventory](SECRET-INVENTORY.md), [Security Readiness Report](SECURITY-READINESS-REPORT.md)
@@ -24,15 +24,15 @@ A workstream may be marked **DONE — VERIFIED** only when its acceptance criter
 | ID | Workstream | Current status | Exit evidence |
 |---|---|---|---|
 | P-01 | Live D1 backup and separate-database restore | **RESTORE DRILL PASSED — run #52781391176 succeeded after PR #73.** The encrypted artifact checksum, authenticated decryption, local SQLite integrity/foreign-key checks, isolated import, schema fingerprint, 19 tables/32 rows/39 schema objects, canonical synthetic identities/proof, and temporary database deletion were verified. Long-term off-platform artifact retention and repeatable operational RPO/RTO evidence remain open. | Preserve encrypted backup outside GitHub retention, repeat on a later backup, document key custody/retention, and measure actual RPO/RTO |
-| P-02 | Cloudflare configuration backup and recovery | **ENCRYPTED EXPORT PASSED — 31 December 2026, run #52933172941**. All required read endpoints succeeded; encrypted artifact #18316685936 was uploaded, decrypt/compare and checksum checks passed. Worker source and secret values are excluded; non-production reconstruction and off-platform storage remain open. | Preserve the artifact outside 90-day GitHub retention; test non-production reconstruction of DNS/Worker metadata/routes; document secret re-provisioning; verify Pages/domain and Resend settings separately |
+| P-02 | Cloudflare configuration backup and recovery | **ENCRYPTED EXPORT PASSED; recovery-input validator added; full remote reconstruction still open.** The successful export produced artifact #18316685936. The new workflow will validate checksum, authenticated decryption and metadata consistency after the next successful backup; it performs no Cloudflare writes and is not a full restore. | Store artifact off-platform before expiry, record the first validation run, re-provision secrets separately, then perform a separately authorized reconstruction drill using isolated non-production resources |
 | P-03 | Data-controller identity, privacy and retention/deletion policy | **INCOMPLETE — external/legal decisions required** | Named responsible legal entity/controller, privacy contact, data map, lawful-basis assessment, processor/subprocessor and location inventory, retention schedule, tested deletion and backup-expiry procedure |
 | P-04 | Independent security assessment and penetration test | **NOT STARTED** | Independent scoped assessment, findings register, remediation evidence, retest and signed closure report |
-| P-05 | Continuous monitoring, outage history and automated alerts | **PARTIALLY IMPLEMENTED — live Worker/profile check and recovery-close path verified; failure/incident-creation branch not yet simulated** — six-hour cadence is not 24/7 monitoring | Safely exercise incident creation/recovery, durable timestamped history, operational owner, escalation path and incident runbook |
+| P-05 | Continuous monitoring, outage history and automated alerts | **PARTIALLY IMPLEMENTED —** six-hour readiness/profile check works; the manual synthetic-failure path is added but not yet exercised. It fails before contacting the production Worker and should create a clearly labelled synthetic incident which a later successful health check closes. | Run the synthetic failure once, record that incident creation succeeded, then run normal health verification and record automatic closure; name a response owner and escalation path |
 | P-06 | Organization OIDC/SSO | **NOT CONFIGURED** | Registered OIDC client/issuer, strict Authorization Code + PKCE configuration, validated tokens and claims, organization mapping, tested role enforcement and session revocation |
 | P-07 | Custom domain `verqivia.ir` | **NOT VERIFIED** | GitHub Pages custom-domain setting and DNS records checked, certificate issued, HTTPS enforced, canonical/redirect behavior verified from outside the deployment environment |
 | P-08 | Voluntary real-organization pilot | **NOT RUN** | Written participant consent and scope, privacy/security gates met, human authority review, documented test results, participant feedback and approved case study wording |
 | P-09 | Full primary-signature migration to post-quantum cryptography | **INCOMPLETE** — experimental ML-DSA profile is not the production path | Versioned and interoperable production proof suite using standardized ML-DSA, migration/compatibility plan, key lifecycle controls, end-to-end tests, independent review and accurately qualified public claims |
-| P-10 | Repository governance and vulnerability response | **INCOMPLETE — branch ruleset not found; branch-protection API read unavailable; private vulnerability reporting and secret-scanning settings not verified** | Enforce PR/status checks on main, block force pushes/deletion, enable private vulnerability reporting and available secret scanning protections, name response owner |
+| P-10 | Repository governance and vulnerability response | **PARTIALLY IMPLEMENTED —** owner-verified legacy branch protection is active; PR, five required status checks, up-to-date branch and no-bypass requirements are enabled; force-push/deletion are blocked. Private vulnerability reporting, secret scanning/push protection, CodeQL and Dependabot features are enabled. Alert-path drill and independent assessment remain open. | Run the monitoring drill, verify Dependabot alert resolution, document incident ownership and obtain independent security review/retest |
 
 ## Workstream details and acceptance criteria
 
@@ -74,13 +74,19 @@ The initial failed run [#52811017462](https://github.com/asnad68/VERQIVIA/action
 
 ### P-10 — Repository governance and vulnerability response
 
-The full test workflow passed on the 30 December 2026 main merge commit ([run #52786843490](https://github.com/asnad68/VERQIVIA/actions/runs/52786843490)); CodeQL also passed ([run #52786843548](https://github.com/asnad68/VERQIVIA/actions/runs/52786843548)). Dependabot is configured for weekly GitHub Actions, Python, npm and Docker dependency updates. These are automated controls, not an independent security audit.
+The owner confirmed the following controls in repository settings on 1 January 2027:
 
-The repository Rulesets endpoint returned an empty list. The connected integration could not read legacy branch-protection settings (HTTP 403); the last owner-side check recorded in `.github/BRANCH-PROTECTION-SETUP.md` states that `main` was unprotected. Therefore this review does not claim that protection is active. The owner must configure and verify the main-branch rule through GitHub repository Settings. Do not require an approval count that a solo maintainer cannot satisfy.
+- Private vulnerability reporting is enabled.
+- Secret scanning and push protection are enabled; the owner saw no unresolved secret alerts.
+- Dependency graph, Dependabot alerts, Dependabot security updates and malware alerts are enabled.
+- CodeQL Advanced setup is enabled.
+- The legacy protection rule on main requires Pull Requests, the five checks below, up-to-date branches and no bypass. Force pushes and branch deletion are not allowed by the rule. An approval count is not required for the current solo maintainer.
 
-Private vulnerability reporting, secret scanning and push protection were not verified. Confirm their state in GitHub Security settings and enable available controls. Sensitive vulnerability details must not be posted in public issues.
+Required status checks: test, postgres, container, CodeQL (javascript-typescript) and CodeQL (python). These checks passed on the dnspython remediation PR #79; the post-merge container and dependency graph update also passed.
 
-**Gate closes when:** the owner confirms the active main-branch rule and security settings, tests the private reporting route, and documents an incident/remediation owner.
+The repository is still not independently audited. The remaining work is to confirm the Dependabot dashboard has reevaluated the four dnspython alerts, exercise the synthetic monitoring incident/recovery path, assign a second response/recovery contact and obtain a scoped independent assessment with retest evidence.
+
+**Gate closes when:** alert resolution is verified, incident ownership is documented, the simulated incident path is exercised, and independent security findings have documented remediation/retest evidence.
 
 ### P-03 — Legal controller, privacy, retention and deletion
 

@@ -1,6 +1,6 @@
 # VERQIVIA Recovery Runbook
 
-Last reviewed: 2026-12-30
+Last reviewed: 2027-01-01
 
 This runbook records the tested recovery path and the remaining recovery gaps. It is not a claim that every external service can already be recreated automatically.
 
@@ -36,28 +36,33 @@ The drill creates and deletes a uniquely named temporary database. It is designe
 
 ## Cloudflare configuration backup: export passed; reconstruction outstanding
 
-The encrypted configuration export passed on 31 December 2026: [workflow run #52933172941](https://github.com/asnad68/VERQIVIA/actions/runs/52933172941). The artifact is named `VERQIVIA-Cloudflare-config-encrypted-backup`.
+The encrypted configuration export passed on 31 December 2026: [workflow run #52933172941](https://github.com/asnad68/VERQIVIA/actions/runs/52933172941). The artifact is named VERQIVIA-Cloudflare-config-encrypted-backup.
 
-- GitHub artifact ID: `18316685936`
-- Artifact ZIP SHA-256: `75d8b5916d7baaf949bcea97f0a546f9bfbe0eb726780e3fb9ae34f999096646`
+- GitHub artifact ID: 18316685936
+- Artifact ZIP SHA-256: 75d8b5916d7baaf949bcea97f0a546f9bfbe0eb726780e3fb9ae34f999096646
 - Created: 31 December 2026
 - Expires: 31 March 2027 (90-day retention)
-- Run result: all configured Cloudflare read endpoints passed; encrypted output was decrypted and compared to the source configuration; checksum verification and artifact upload passed.
+- Run result: configured Cloudflare read endpoints passed; encrypted output was decrypted and compared to the source configuration; checksum verification and artifact upload passed.
 
-The export contains sanitized `verqivia.ir` zone metadata, DNS records, active `verqivia-company-review` Worker deployment/version metadata, an allow-listed binding inventory, variable names, and Worker routes. It excludes Worker source modules, API tokens, secret values, plain-text environment values, JWTs and private keys. It does not export Resend dashboard settings, GitHub repository settings, registrar credentials or Pages/custom-domain settings.
+The export contains sanitized verqivia.ir zone metadata, DNS records, active verqivia-company-review Worker deployment/version metadata, an allow-listed binding inventory, variable names, and Worker routes. It excludes Worker source modules, API tokens, secret values, plain-text environment values, JWTs and private keys. It does not export Resend dashboard settings, GitHub repository settings, registrar credentials or Pages/custom-domain settings.
+
+### Recovery input validation
+
+After the next successful configuration-backup run on main, [Validate encrypted VERQIVIA Cloudflare recovery artifact](https://github.com/asnad68/VERQIVIA/actions/workflows/cloudflare-config-recovery-validation.yml) will automatically validate the exact artifact from that run. It checks the encrypted payload checksum and manifest, decrypts into an ephemeral runner directory, validates zone/Worker/DNS/version/binding metadata, and uploads only a count-based sanitized report. It does not send Cloudflare write requests or upload plaintext configuration.
+
+**This validation is not a full Cloudflare restore.** It establishes that the encrypted recovery input can be decrypted and its allow-listed metadata is internally consistent. It does not recreate a Worker, D1 database, DNS records or routes.
 
 ### Recovery steps
 
-1. Open [successful run #52933172941](https://github.com/asnad68/VERQIVIA/actions/runs/52933172941) and download artifact `VERQIVIA-Cloudflare-config-encrypted-backup` (artifact ID `18316685936`).
+1. Open successful run #52933172941 or the latest successful backup run and download artifact VERQIVIA-Cloudflare-config-encrypted-backup.
 2. Keep the encrypted payload, checksum and manifest together. Verify the downloaded artifact checksum against the recorded digest where applicable.
-3. Store a copy in owner-controlled, access-restricted storage outside GitHub Actions retention. The artifact expires on 31 March 2027.
-4. Keep `VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE` recoverable via a separate secure channel; never put the passphrase in the artifact or repository.
-5. Decrypt only on a trusted machine following `docs/CLOUDFLARE-CONFIG-BACKUP-FA.md`. Do not commit or upload the plaintext JSON.
-6. Conduct a reconstruction drill in a separate/non-production environment. Do not point live DNS or overwrite the live Worker as part of the test.
+3. Store a copy in owner-controlled, access-restricted storage outside GitHub Actions retention. The cited artifact expires on 31 March 2027.
+4. Keep VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE recoverable through a separate secure channel; never put the passphrase in the artifact or repository.
+5. Decrypt only on a trusted machine following docs/CLOUDFLARE-CONFIG-BACKUP-FA.md. Do not commit or upload the plaintext JSON.
+6. When a separate non-production Cloudflare environment and scope-approved write token are available, conduct a real reconstruction drill there. Do not point live DNS or overwrite the live Worker as part of the test.
 7. Re-provision secrets manually through the relevant provider secret managers. This archive deliberately does not contain secret values.
 
-The backup workflow is available for manual runs and now also runs when its logic or the encryption utility changes on `main`. It performs read-only API calls and does not change Cloudflare resources. The reconstruction gate remains open until a separate-environment exercise and off-platform storage are verified.
-
+The configuration workflow is read-only and runs manually or when its logic/validator changes on main. Full recovery remains open until the artifact is stored independently and a separate-environment reconstruction is tested.
 ## What must be recovered separately
 
 - GitHub account access, repository settings, branch protection, Actions secrets, and workflow permissions.
