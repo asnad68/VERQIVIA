@@ -1,6 +1,6 @@
 # VERQIVIA — Production Completion Roadmap
 
-**Last updated:** 30 December 2026  
+**Last updated:** 31 December 2026  
 **Status:** Open — production gates are not yet closed  
 **Canonical tracker:** this document  
 **Related documents:** [Repository roadmap](ROADMAP.md), [Release readiness](RELEASE-READINESS.md), [Recovery Runbook](RECOVERY-RUNBOOK.md), [Secret Inventory](SECRET-INVENTORY.md), [Security Readiness Report](SECURITY-READINESS-REPORT.md)
