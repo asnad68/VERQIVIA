@@ -1,7 +1,7 @@
 # راهنمای پشتیبان تنظیمات Cloudflare برای VERQIVIA
 
 ## چه چیزی تهیه می‌شود؟
-Workflow دستی `Build encrypted VERQIVIA Cloudflare configuration backup` یک نسخه رمزگذاری‌شده از موارد زیر تهیه می‌کند:
+Workflow دستی/خودکار `Build encrypted VERQIVIA Cloudflare configuration backup` یک نسخه رمزگذاری‌شده از موارد زیر تهیه می‌کند:
 - اطلاعات پایه Zone دامنه `verqivia.ir`
 - رکوردهای DNS موجود در زمان اجرا
 - فراداده و فهرست نام/نوع Bindingهای Worker با حذف مقادیر
@@ -9,13 +9,16 @@ Workflow دستی `Build encrypted VERQIVIA Cloudflare configuration backup` ی�
 
 خروجی شامل مقدار API Token، مقدار Secretهای Worker، مقدار متغیرهای محیطی یا کلید خصوصی نیست. فایل با همان Secret اختصاصی `VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE` رمزگذاری می‌شود و صحت رمزگذاری با رمزگشایی آزمایشی و مقایسه بررسی می‌شود.
 
-## اجرای دستی
-۱. در GitHub مخزن VERQIVIA، به Actions برو.
-۲. گزینه `Build encrypted VERQIVIA Cloudflare configuration backup` را انتخاب کن.
-۳. روی Run workflow و سپس Run workflow کلیک کن.
-۴. اگر اجرا موفق شد، Artifact با نام `VERQIVIA-Cloudflare-config-encrypted-backup` را دانلود کن.
-۵. ZIP را در دو محل مستقل نگه دار؛ عبارت رمز را جداگانه ذخیره کن.
+## اجرای خودکار و دستی
+این Workflow هم از طریق `Run workflow` قابل اجراست و هم پس از تغییر فایل Workflow یا `scripts/backup_crypto.py` در شاخه `main` به‌طور خودکار اجرا می‌شود.
 
+اجرای موفق زنده در ۳۱ دسامبر ۲۰۲۶: [Run #52933172941](https://github.com/asnad68/VERQIVIA/actions/runs/52933172941).
+- Artifact ID: `18316685936`
+- نام Artifact: `VERQIVIA-Cloudflare-config-encrypted-backup`
+- SHA-256 فایل ZIP: `75d8b5916d7baaf949bcea97f0a546f9bfbe0eb726780e3fb9ae34f999096646`
+- تاریخ انقضا: ۳۱ مارس ۲۰۲۷
+
+برای اجرای دستی: در GitHub مخزن VERQIVIA به Actions برو، Workflow را انتخاب کن و روی `Run workflow` کلیک کن. پس از موفقیت، Artifact را دانلود کن. فایل را در فضای مالکانه و محدودشده خارج از GitHub نگه دار و عبارت رمز را جداگانه ذخیره کن.
 صفحه مستقیم: https://github.com/asnad68/VERQIVIA/actions/workflows/cloudflare-config-encrypted-backup.yml
 
 ## مجوزهای لازم
@@ -32,7 +35,8 @@ Workflow دستی `Build encrypted VERQIVIA Cloudflare configuration backup` ی�
 - این فایل تنظیمات Dashboard سرویس Resend را صادر نمی‌کند. وضعیت دامنه و فرستنده در Resend باید جداگانه بررسی شود؛ کلید Resend هرگز در فایل پشتیبان قرار نمی‌گیرد.
 - GitHub Actions artifact فقط ۹۰ روز نگه داشته می‌شود. پس از اجرای موفق، فایل را دانلود و در محل‌های مستقل نگهداری کن.
 - قبل از Restore، محتوا را فقط در محیط بازیابی جداگانه بررسی کن. فایل‌های پشتیبان را مستقیماً روی سرویس تولیدی بازیابی نکن.
-- این workflow به‌صورت دستی اجرا می‌شود و هیچ DNS، Worker، دامنه یا سرویس زنده‌ای را تغییر نمی‌دهد.
+- این workflow فقط از APIهای خواندنی استفاده می‌کند و هیچ DNS، Worker، دامنه یا سرویس زنده‌ای را تغییر نمی‌دهد. اجرای خودکار تنها هنگام تغییر فایل Workflow یا ابزار رمزگذاری در `main` انجام می‌شود.
+- اجرای موفق خروجی را اثبات می‌کند، نه بازیابی کامل را. بازسازی تنظیمات باید در محیط جداگانه آزمایش شود.
 
 
 ## قالب رمزگذاری جدید V2

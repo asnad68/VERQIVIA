@@ -34,17 +34,29 @@ GitHub Actions artifacts expire (the current workflows set 90-day retention). Do
 
 The drill creates and deletes a uniquely named temporary database. It is designed not to import into the live source database. Do not manually change the production D1 database ID or run destructive database commands as part of this test.
 
-## Cloudflare configuration backup: outstanding gate
+## Cloudflare configuration backup: export passed; reconstruction outstanding
 
-The configuration workflow exports sanitized metadata for the `verqivia.ir` zone, DNS records, Worker settings metadata, binding inventory, variable names, and Worker routes. It deliberately excludes secret values and private keys.
+The encrypted configuration export passed on 31 December 2026: [workflow run #52933172941](https://github.com/asnad68/VERQIVIA/actions/runs/52933172941). The artifact is named `VERQIVIA-Cloudflare-config-encrypted-backup`.
 
-1. Ensure the repository secret `CLOUDFLARE_BACKUP_API_TOKEN` exists and is a dedicated read-only token.
-2. The workflow reports the exact endpoint category and permission scope when an API request fails. If it reports HTTP 403, adjust only the documented read permission for that endpoint; do not grant write permissions as a workaround.
-3. Run the workflow manually and require a successful run plus the artifact `VERQIVIA-Cloudflare-config-encrypted-backup`.
-4. Download the encrypted configuration, checksum, and manifest; verify the checksum and keep them with the D1 backup.
-5. Do not mark full infrastructure recovery as complete until a restore/reconstruction exercise confirms DNS, Worker route/configuration, and the public endpoints.
+- GitHub artifact ID: `18316685936`
+- Artifact ZIP SHA-256: `75d8b5916d7baaf949bcea97f0a546f9bfbe0eb726780e3fb9ae34f999096646`
+- Created: 31 December 2026
+- Expires: 31 March 2027 (90-day retention)
+- Run result: all configured Cloudflare read endpoints passed; encrypted output was decrypted and compared to the source configuration; checksum verification and artifact upload passed.
 
-A configuration backup is not a one-click restore script. Review exported values and apply changes carefully; incorrect DNS or Worker routes can interrupt the live site.
+The export contains sanitized `verqivia.ir` zone metadata, DNS records, active `verqivia-company-review` Worker deployment/version metadata, an allow-listed binding inventory, variable names, and Worker routes. It excludes Worker source modules, API tokens, secret values, plain-text environment values, JWTs and private keys. It does not export Resend dashboard settings, GitHub repository settings, registrar credentials or Pages/custom-domain settings.
+
+### Recovery steps
+
+1. Open [successful run #52933172941](https://github.com/asnad68/VERQIVIA/actions/runs/52933172941) and download artifact `VERQIVIA-Cloudflare-config-encrypted-backup` (artifact ID `18316685936`).
+2. Keep the encrypted payload, checksum and manifest together. Verify the downloaded artifact checksum against the recorded digest where applicable.
+3. Store a copy in owner-controlled, access-restricted storage outside GitHub Actions retention. The artifact expires on 31 March 2027.
+4. Keep `VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE` recoverable via a separate secure channel; never put the passphrase in the artifact or repository.
+5. Decrypt only on a trusted machine following `docs/CLOUDFLARE-CONFIG-BACKUP-FA.md`. Do not commit or upload the plaintext JSON.
+6. Conduct a reconstruction drill in a separate/non-production environment. Do not point live DNS or overwrite the live Worker as part of the test.
+7. Re-provision secrets manually through the relevant provider secret managers. This archive deliberately does not contain secret values.
+
+The backup workflow is available for manual runs and now also runs when its logic or the encryption utility changes on `main`. It performs read-only API calls and does not change Cloudflare resources. The reconstruction gate remains open until a separate-environment exercise and off-platform storage are verified.
 
 ## What must be recovered separately
 
