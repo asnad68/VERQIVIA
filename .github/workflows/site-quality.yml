@@ -33,7 +33,7 @@ jobs:
       - name: Validate custom-domain and public-demo contracts
         run: python3 scripts/check_site_contracts.py
       - name: Set up Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version: "22"
       - name: Install pinned Lighthouse CLI
