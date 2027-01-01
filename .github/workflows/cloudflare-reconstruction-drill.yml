@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       backup_run_id:
-        description: "Successful run ID of Build encrypted VERQIVIA Cloudflare configuration backup"
-        required: true
-        default: "53041225664"
+        description: "Optional successful backup run ID; leave blank to auto-select the newest successful backup on main"
+        required: false
+        default: ""
         type: string
 
 permissions:
@@ -53,29 +53,36 @@ jobs:
           npm install --global wrangler@4
           mkdir -p recovery-output
 
-      - name: Validate branch, backup run and required secret availability
+      - name: Validate branch, select backup, and check required secret availability
+        id: select-backup
         shell: bash
         run: |
           set -euo pipefail
           test "$GITHUB_REF" = "refs/heads/main" || { echo "::error::Run this recovery drill from protected main only."; exit 1; }
-          [[ "$SOURCE_BACKUP_RUN_ID" =~ ^[0-9]{1,20}$ ]] || { echo "::error::Invalid backup run ID."; exit 1; }
           test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::CLOUDFLARE_API_TOKEN is missing."; exit 1; }
           test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "::error::CLOUDFLARE_ACCOUNT_ID is missing."; exit 1; }
           test -n "$VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE" || { echo "::error::Recovery passphrase is missing."; exit 1; }
           test "$(printf '%s' "$VERQIVIA_D1_BACKUP_ENCRYPTION_PASSPHRASE" | wc -c)" -ge 32 || { echo "::error::Recovery passphrase must have at least 32 characters."; exit 1; }
+
+          if [[ -z "$SOURCE_BACKUP_RUN_ID" ]]; then
+            RUNS_JSON="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/cloudflare-config-encrypted-backup.yml/runs?branch=main&status=success&per_page=20")"
+            SOURCE_BACKUP_RUN_ID="$(jq -r '[.workflow_runs[]? | select(.name == "Build encrypted VERQIVIA Cloudflare configuration backup" and .head_branch == "main" and .conclusion == "success")][0].id // empty' <<< "$RUNS_JSON")"
+          fi
+
+          [[ "$SOURCE_BACKUP_RUN_ID" =~ ^[0-9]{1,20}$ ]] || { echo "::error::No valid successful backup run was selected or found. Confirm that the encrypted Cloudflare backup workflow completed successfully on main."; exit 1; }
           RUN_JSON="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_BACKUP_RUN_ID")"
           jq -e '.name == "Build encrypted VERQIVIA Cloudflare configuration backup" and .status == "completed" and .conclusion == "success" and .head_branch == "main"' <<< "$RUN_JSON" >/dev/null || {
-            echo "::error::Selected run is not a successful Cloudflare configuration backup on main."
+            echo "::error::Selected backup run is not a successful Cloudflare configuration backup on main."
             exit 1
           }
+          echo "backup_run_id=$SOURCE_BACKUP_RUN_ID" >> "$GITHUB_OUTPUT"
           echo "Selected backup run and secret availability validated; no secret values printed."
-
       - name: Download the encrypted Cloudflare configuration artifact
         uses: actions/download-artifact@v4
         with:
           name: VERQIVIA-Cloudflare-config-encrypted-backup
           repository: ${{ github.repository }}
-          run-id: ${{ inputs.backup_run_id }}
+          run-id: ${{ steps.select-backup.outputs.backup_run_id }}
           github-token: ${{ github.token }}
           path: cloudflare-reconstruction-input
 
@@ -132,6 +139,8 @@ jobs:
           echo "Recovery input passed validation. No Cloudflare resources changed yet."
 
       - name: Rebuild temporary resources, smoke test, and clean up
+        env:
+          SOURCE_BACKUP_RUN_ID: ${{ steps.select-backup.outputs.backup_run_id }}
         shell: bash
         run: |
           set -euo pipefail
