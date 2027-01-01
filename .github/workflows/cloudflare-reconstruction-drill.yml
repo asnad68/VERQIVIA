@@ -289,7 +289,35 @@ jobs:
             exit 1
           }
 
-          wrangler deploy --config "$TEMP_CONFIG"
+          # Cloudflare can briefly return 10007 while a newly uploaded temporary Worker
+          # becomes visible to the workers.dev subdomain API. Retry only that known
+          # first-deploy visibility error; fail immediately for unrelated deployment errors.
+          DEPLOY_LOG="$TEMP_ROOT/wrangler-deploy.log"
+          DEPLOY_SUCCEEDED=false
+          for attempt in 1 2 3 4; do
+            echo "Deploying temporary Worker (attempt $attempt/4)."
+            if wrangler deploy --config "$TEMP_CONFIG" 2>&1 | tee "$DEPLOY_LOG"; then
+              DEPLOY_SUCCEEDED=true
+              break
+            fi
+            if ! grep -Eq 'code: 10007|This Worker does not exist on your account' "$DEPLOY_LOG"; then
+              echo "::error::Temporary Worker deployment failed for an error other than the known first-deploy visibility issue."
+              exit 1
+            fi
+            if [[ "$attempt" -lt 4 ]]; then
+              case "$attempt" in
+                1) delay=30 ;;
+                2) delay=60 ;;
+                3) delay=120 ;;
+              esac
+              echo "Cloudflare returned first-deploy visibility error 10007; retrying after ${delay}s."
+              sleep "$delay"
+            fi
+          done
+          if [[ "$DEPLOY_SUCCEEDED" != true ]]; then
+            echo "::error::Cloudflare continued to return first-deploy visibility error 10007 after four bounded attempts."
+            exit 1
+          fi
           TEMP_ADMIN_TOKEN="$(openssl rand -hex 32)"
           TEMP_REVIEW_SECRET="$(openssl rand -hex 32)"
           echo "::add-mask::$TEMP_ADMIN_TOKEN"
