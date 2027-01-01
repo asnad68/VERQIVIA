@@ -1,4 +1,5 @@
 name: VERQIVIA Tests
+# Keep the repository-wide validation gate active for readiness/documentation changes.
 
 on:
   workflow_call:
