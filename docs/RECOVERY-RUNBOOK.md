@@ -34,7 +34,7 @@ GitHub Actions artifacts expire (the current workflows set 90-day retention). Do
 
 The drill creates and deletes a uniquely named temporary database. It is designed not to import into the live source database. Do not manually change the production D1 database ID or run destructive database commands as part of this test.
 
-## Cloudflare configuration backup: export and recovery-input validation passed; reconstruction outstanding
+## Cloudflare configuration backup: export and input validation passed; first reconstruction attempt failed safely; retry pending
 
 The latest encrypted configuration export passed on 1 January 2027: [workflow run #53041225664](https://github.com/asnad68/VERQIVIA/actions/runs/53041225664). Artifact: VERQIVIA-Cloudflare-config-encrypted-backup.
 
@@ -60,6 +60,10 @@ The automatic [Validate encrypted VERQIVIA Cloudflare recovery artifact](https:/
 
 The validator decrypts only into an ephemeral runner directory and uploads only the count-based sanitized report. It deletes the decrypted file and does not place DNS contents or plaintext configuration in artifacts or workflow summaries.
 
+### First reconstruction attempt — failed safely; path fix now merged
+
+The manual drill [run #53130245644](https://github.com/asnad68/VERQIVIA/actions/runs/53130245644) validated and decrypted the saved backup, then failed at `wrangler d1 migrations apply`: the generated Wrangler config was placed under `$RUNNER_TEMP`, causing its repository-relative migration path to point to a directory that did not exist there. The sanitized report artifact [#18397143420](https://github.com/asnad68/VERQIVIA/actions/runs/53130245644/artifacts/18397143420) records `cleanup_status: passed`, `database_cleanup_status: deleted`, and `worker_cleanup_status: not_created_or_already_deleted`. Production Worker, D1, DNS and routes were not modified. [PR #87](https://github.com/asnad68/VERQIVIA/pull/87) fixes the config-file location and has been merged to `main`; post-merge test and security workflows passed. **Do not mark reconstruction complete until the manual drill is rerun and reports successful readiness/CORS and cleanup.**
+
 **This is not a full Cloudflare restore.** It proves that the current encrypted recovery input can be decrypted and that its non-secret metadata is internally consistent. It does not recreate a Worker, D1 database, DNS record or route, and it does not prove that omitted provider-specific settings or secrets can be recovered.
 
 ### Recovery steps
@@ -72,7 +76,7 @@ The validator decrypts only into an ephemeral runner directory and uploads only 
 6. When a separate non-production Cloudflare environment and scope-approved write token are available, conduct a real reconstruction drill there. Do not point live DNS or overwrite the live Worker as part of the test.
 7. Re-provision secrets manually through the relevant provider secret managers. This archive deliberately does not contain secret values.
 
-The configuration workflow is read-only and runs manually or when its logic/validator changes on main. Full recovery remains open until the artifact is stored independently and a separate-environment reconstruction is tested.
+The configuration export workflow is read-only and runs manually or when its logic/validator changes on main. The reconstruction workflow is manually dispatched and uses write access only to create/delete its uniquely named temporary resources. Full recovery remains open until the encrypted artifact is stored independently and a second separate-resource reconstruction test passes.
 ## What must be recovered separately
 
 - GitHub account access, repository settings, branch protection, Actions secrets, and workflow permissions.
