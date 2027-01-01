@@ -9,7 +9,7 @@ jobs:
   package:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build Chrome and Firefox packages
         run: python extension/build.py all
       - name: Attach packages to workflow

@@ -36,7 +36,7 @@ jobs:
       BACKUP_RUN_ID: ${{ github.event.workflow_run.id || inputs.backup_run_id }}
     steps:
       - name: Check out the protected main branch
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: main
 

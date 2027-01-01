@@ -29,7 +29,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
       - name: Validate custom-domain and public-demo contracts
         run: python3 scripts/check_site_contracts.py
       - name: Set up Node.js
