@@ -108,7 +108,7 @@ jobs:
 
       - name: Upload sanitized validation report
         if: success()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: VERQIVIA-Cloudflare-recovery-validation-report-${{ github.event.workflow_run.id }}
           path: recovery-validation-report.json
