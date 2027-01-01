@@ -147,9 +147,10 @@ jobs:
           umask 077
           API_ROOT="https://api.cloudflare.com/client/v4"
           TEMP_ROOT="$RUNNER_TEMP/verqivia-cloudflare-reconstruction"
-          TEMP_CONFIG="$TEMP_ROOT/wrangler.recovery.toml"
-          REPORT="$GITHUB_WORKSPACE/recovery-output/reconstruction-report.json"
           TEMP_SUFFIX="$(openssl rand -hex 4)"
+          # Keep this config beside wrangler.toml so relative main and migrations_dir paths resolve.
+          TEMP_CONFIG="$GITHUB_WORKSPACE/wrangler.recovery-$GITHUB_RUN_ID-$TEMP_SUFFIX.toml"
+          REPORT="$GITHUB_WORKSPACE/recovery-output/reconstruction-report.json"
           TEMP_WORKER="verqivia-rec-$GITHUB_RUN_ID-$TEMP_SUFFIX"
           TEMP_DB_NAME="verqivia-rec-db-$GITHUB_RUN_ID-$TEMP_SUFFIX"
           TEMP_DB_ID=""
