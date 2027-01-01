@@ -41,7 +41,7 @@ jobs:
         run: python scripts/build_pwa_icons.py --output-dir site/assets
 
       - name: Setup Pages
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@v6
         with:
           enablement: true
 
